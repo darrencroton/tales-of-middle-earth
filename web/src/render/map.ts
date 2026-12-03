@@ -421,8 +421,9 @@ export class MapRenderer {
     return offset;
   }
 
+  /** Follows the focus; a level that fits the view stays wholly in it, the focus as near the middle as that allows. */
   private clampCamera(focus: number, span: number, size: number): number {
-    if (size <= span) return size / 2;
+    if (size <= span) return Math.max(size - span / 2, Math.min(span / 2, focus));
     if (!this.panned) return focus;
     return clampFocus(focus, span, size);
   }
