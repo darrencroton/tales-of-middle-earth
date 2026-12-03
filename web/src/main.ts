@@ -25,7 +25,7 @@ import { Conversation } from './play/conversation.ts';
 import { abandonMacro, finishMacro, leaveTombMacro, quitMacro } from './play/quit.ts';
 import { gridDistance } from './play/pathfinding.ts';
 import { questKey } from './play/mapmemory.ts';
-import { isHostile, isNeutral, LEAD_LINES, leadInMessages, newMessages, type GameState, type GenocideState, type LevelQuest, type LevelSnapshot, type MessageState, type MonsterState } from './render/snapshot.ts';
+import { isCompanion, isHostile, isNeutral, isPet, LEAD_LINES, leadInMessages, newMessages, type GameState, type GenocideState, type LevelQuest, type LevelSnapshot, type MessageState, type MonsterState, type PointPurpose } from './render/snapshot.ts';
 import { acquireSessionLock } from './saves.ts';
 import { Backup } from './backup.ts';
 import { Transfer } from './ui/transfer.ts';
@@ -602,9 +602,20 @@ function cursorCell(): MapPoint | null {
 }
 
 const MARK_CREATURE = 'Tap a creature on the map first.';
+const MARK_PET = 'Tap one of your pets on the map first.';
 const MARK_PLACE = 'Tap a place on the map first.';
 const NOT_YOU = 'Choose a creature, not yourself.';
 const NOT_THERE = 'The edge of the level cannot be chosen.';
+const NOT_PET = 'Only one of your pets can be chosen.';
+const NOT_COMPANION = 'A companion cannot be chosen, only a pet.';
+
+/** Why Choose cannot be taken for what is marked: the hero where a creature is wanted, or a creature seen that is not a pet where a pet is. */
+function pointRefusal(purpose: PointPurpose, onHero: boolean, creature: MonsterState | undefined): string | undefined {
+  if (purpose === 'place') return undefined;
+  if (onHero) return purpose === 'pet' ? MARK_PET : MARK_CREATURE;
+  if (purpose === 'pet' && creature && !isPet(creature)) return isCompanion(creature) ? NOT_COMPANION : NOT_PET;
+  return undefined;
+}
 
 /** The card for tome2's question of a point on the map: what its cursor marks, and whether Choose can be taken. */
 function pointChoice(snap: LevelSnapshot): PointChoice {
@@ -619,14 +630,14 @@ function pointChoice(snap: LevelSnapshot): PointChoice {
       ? 'Something you cannot make out'
       : creature
         ? `${creature.name} (${String.fromCharCode(creature.ch)})`
-        : purpose === 'genocide'
+        : purpose !== 'place'
           ? 'No creature seen there'
           : (cell?.title ?? null);
   return {
     purpose,
     marked,
-    sure: purpose !== 'genocide' || !!creature,
-    refusal: purpose === 'genocide' && onHero ? MARK_CREATURE : undefined,
+    sure: purpose === 'place' || !!creature,
+    refusal: pointRefusal(purpose, onHero, cell?.blurred ? undefined : creature),
     refuse,
     lead: leadMessages.map((m) => m.text),
   };
@@ -646,7 +657,7 @@ function markPoint(cell: MapPoint): void {
   if (!snap || !cursor || engine.pendingKeys > 0) return;
   const hero = cell.x === snap.px && cell.y === snap.py;
   if (cell.x !== cursor.x || cell.y !== cursor.y) {
-    if (hero && snap.choosing === 'genocide') {
+    if (hero && snap.choosing && snap.choosing !== 'place') {
       refuse(NOT_YOU);
       return;
     }

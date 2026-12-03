@@ -56,6 +56,10 @@ const H = {
   COUNT: 28,
 } as const;
 
+/** What tome2's point selection is for (engine/choosing.cc's `choosing_point`, 1 to 3). */
+export type PointPurpose = 'place' | 'genocide' | 'pet';
+const POINT_PURPOSES: readonly (PointPurpose | null)[] = [null, 'place', 'genocide', 'pet'];
+
 export interface LevelSnapshot {
   inDungeon: boolean;
   icky: boolean;
@@ -78,8 +82,8 @@ export interface LevelSnapshot {
   floorObjects: number;
   /** The hero's own command is under way (before creatures act in the same turn). */
   heroActing: boolean;
-  /** tome2 waits for a point on the map (`tgt_pt`): any place, or a creature whose kind Genocide erases. */
-  choosing: 'place' | 'genocide' | null;
+  /** tome2 waits for a point on the map (`tgt_pt`): any place, a creature whose kind Genocide erases, or one of the hero's pets. */
+  choosing: PointPurpose | null;
   /** tome2 has yet to redraw its map on the screen (its view has moved since it last drew it). */
   mapStale: boolean;
   feat: Uint8Array;
@@ -131,7 +135,7 @@ export function readSnapshot(memory: SnapshotMemory, headerPtr: number): LevelSn
     floorObjects: header[H.FLOOR_OBJECTS],
     heroActing: header[H.HERO_ACTING] !== 0,
     mapStale: header[H.MAP_STALE] !== 0,
-    choosing: header[H.CHOOSING] === 2 ? 'genocide' : header[H.CHOOSING] === 1 ? 'place' : null,
+    choosing: POINT_PURPOSES[header[H.CHOOSING]] ?? null,
     feat: bytes(header[H.PTR_FEAT]),
     info: memory.HEAPU16.slice(header[H.PTR_INFO] >> 1, (header[H.PTR_INFO] >> 1) + n),
     glyph: bytes(header[H.PTR_GLYPH]),
@@ -373,6 +377,16 @@ export function isNeutral(m: Pick<MonsterState, 'status'>): boolean {
 
 export function isAlly(m: Pick<MonsterState, 'status'>): boolean {
   return m.status > 0;
+}
+
+/** One of the hero's pets (tome2's MSTATUS_PET): not a friend, and not yet a companion. */
+export function isPet(m: Pick<MonsterState, 'status'>): boolean {
+  return m.status === 3;
+}
+
+/** One of the hero's companions (tome2's MSTATUS_COMPANION), who follow them from level to level. */
+export function isCompanion(m: Pick<MonsterState, 'status'>): boolean {
+  return m.status === 4;
 }
 
 export interface ObjectState {
