@@ -753,7 +753,8 @@ test('a Demonologist sees Doom Shield take hold, what it does and the turns it h
   await wear(page, /Demonhorn/);
   await summonBeside(page, KOBOLD, true);
   await wizardCommand(page, 'a');
-  const kobold = await page.evaluate(() => window.__tome!.engine.gameState()!.monsters!.find((m) => m.name === 'Kobold')!);
+  /* tome2's pet status (MSTATUS_PET). */
+  const pet = await page.evaluate(() => window.__tome!.engine.gameState()!.monsters!.find((m) => m.status === 3)!);
   const tap = async (cell: { x: number; y: number }) => {
     const at = await page.evaluate(({ x, y }) => window.__tome!.mapCellCentre(x, y), cell);
     await page.mouse.click(at.x, at.y);
@@ -783,13 +784,14 @@ test('a Demonologist sees Doom Shield take hold, what it does and the turns it h
   await waitAtCommand(page);
   /* Chosen, the pet explodes and is gone. */
   await discharge();
-  await tap(kobold);
-  await expect(pick).toContainText('Marked: Kobold (k)');
+  await tap(pet);
+  await expect(pick).toContainText(`Marked: ${pet.name} (k)`);
   await expect(pick.locator('[data-choose]')).toHaveClass(/primary/);
   await pick.locator('[data-choose]').click();
+  const exploded = (text: string) => page.evaluate((text) => window.__tome!.engine.gameState()!.messages!.some((m) => m.text === text), text);
+  await expect.poll(() => exploded(`Your ${pet.name} explodes in a burst of gravity!`)).toBe(true);
   await waitAtCommand(page);
-  expect(await page.evaluate(() => window.__tome!.engine.gameState()!.messages!.some((m) => m.text === 'Your Kobold explodes in a burst of gravity!'))).toBe(true);
-  expect(await page.evaluate(() => window.__tome!.engine.gameState()!.monsters!.some((m) => m.name === 'Kobold'))).toBe(false);
+  expect(await page.evaluate((id) => window.__tome!.engine.gameState()!.monsters!.some((m) => m.id === id), pet.id)).toBe(false);
 
   /* The Illusory Castle hurts whoever is in it every few turns, and now says so. */
   await wizardCommand(page, 'D', ILLUSORY_CASTLE);
