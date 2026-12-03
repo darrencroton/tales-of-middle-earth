@@ -752,17 +752,35 @@ test('a Demonologist sees Doom Shield take hold, what it does and the turns it h
   await wizardGive(page, '-', DEMONHORN);
   await wear(page, /Demonhorn/);
   await summonBeside(page, KOBOLD, true);
-  await wizardCommand(page, 'a');
-  /* tome2's pet status (MSTATUS_PET). */
-  const pet = await page.evaluate(() => window.__tome!.engine.gameState()!.monsters!.find((m) => m.status === 3)!);
+  /* tome2's pet status (MSTATUS_PET), read again before it is tapped, as a pet may wander. */
+  const findPet = () => page.evaluate(() => window.__tome!.engine.gameState()!.monsters!.find((m) => m.status === 3)!);
   const tap = async (cell: { x: number; y: number }) => {
     const at = await page.evaluate(({ x, y }) => window.__tome!.mapCellCentre(x, y), cell);
     await page.mouse.click(at.x, at.y);
   };
+  /* Casts it until it asks for a pet: a cast can fail (5% at best), and tome2 says so; mana is restored before each attempt. */
   const discharge = async () => {
-    await page.locator('#toolbar [data-action="commands"]').click();
-    await page.locator('.sheet .command', { hasText: 'Magic' }).click();
-    await page.locator('.sheet .spell-row', { hasText: 'Discharge Minion' }).click();
+    for (let attempt = 0; attempt < 6; attempt++) {
+      await wizardCommand(page, 'a');
+      const total = await page.evaluate(() => window.__tome!.engine.gameState()?.messageTotal ?? 0);
+      await page.locator('#toolbar [data-action="commands"]').click();
+      await page.locator('.sheet .command', { hasText: 'Magic' }).click();
+      await page.locator('.sheet .spell-row', { hasText: 'Discharge Minion' }).click();
+      let failed = false;
+      await expect
+        .poll(async () => {
+          failed = await page.evaluate((before) => {
+            const state = window.__tome!.engine.gameState();
+            const fresh = (state?.messages ?? []).slice(0, Math.max(0, (state?.messageTotal ?? 0) - before));
+            return fresh.some((m) => /You failed to get the spell off/.test(m.text));
+          }, total);
+          return failed || (await pick.isVisible());
+        })
+        .toBe(true);
+      if (!failed) break;
+      await dismissMore(page);
+      await waitAtCommand(page);
+    }
     await expect(pick).toContainText('Choose a pet');
   };
   /* It asks for a pet: the hero is refused, an empty place is not the default, and tome2's refusal is told. */
@@ -784,6 +802,7 @@ test('a Demonologist sees Doom Shield take hold, what it does and the turns it h
   await waitAtCommand(page);
   /* Chosen, the pet explodes and is gone. */
   await discharge();
+  const pet = await findPet();
   await tap(pet);
   await expect(pick).toContainText(`Marked: ${pet.name} (k)`);
   await expect(pick.locator('[data-choose]')).toHaveClass(/primary/);
