@@ -33,7 +33,7 @@ export class Abilities {
   private styleKey = '';
   private fighting: FightingStyle = { weapons: true, magic: true };
   private stealing = false;
-  /* Spells, powers and skill actions, read again each game turn and whenever skill points are spent (a skill raised or an ability learnt takes no turn). */
+  /* Spells, powers and skill actions, read again each game turn and whenever skill points, mana or piety change, which can happen without a turn passing (a skill raised, an ability learnt). */
   private spellsCache: { key: string; spells: SpellState | null } | null = null;
   /* The game turn the audio last heard the hero's gear. */
   private gearTurn = -1;
@@ -53,7 +53,8 @@ export class Abilities {
   /** The hero's spells, powers and skill actions (`web_spells_json`). */
   spells(): SpellState | null {
     const { api } = this.deps;
-    const key = `${api.snapshot()?.turn ?? -1}:${api.state()?.player?.skillPoints ?? 0}`;
+    const player = api.state()?.player;
+    const key = `${api.snapshot()?.turn ?? -1}:${player?.skillPoints ?? 0}:${player?.csp ?? 0}:${player?.piety ?? 0}`;
     if (this.spellsCache?.key !== key) this.spellsCache = { key, spells: api.engine.spells() };
     return this.spellsCache.spells;
   }

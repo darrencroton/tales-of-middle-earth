@@ -29,7 +29,11 @@ import {
 
 /* r_info and k_info indices. */
 const KOBOLD = 30;
+const DEMONSHIELD = 789;
+const DEMONHORN = 790;
 const SCROLL_OF_GENOCIDE = 207;
+/* d_info index. */
+const ILLUSORY_CASTLE = 17;
 
 async function actionIds(page: Page): Promise<string[]> {
   return page.evaluate(() => window.__tome!.actions());
@@ -177,8 +181,15 @@ test('tapping the map steps towards unseen ground, travels along a known path, a
   const here = await playerPos(page);
   const turn = await page.evaluate(() => window.__tome!.engine.snapshot()!.turn);
   const self = await page.evaluate(([x, y]) => window.__tome!.mapCellCentre(x, y), [here.x, here.y] as const);
+  const under = await page.evaluate(({ x, y }) => {
+    const hit = document.elementFromPoint(x, y);
+    return `${hit?.tagName}#${hit?.id}.${hit?.className}`;
+  }, self);
   await page.mouse.click(self.x, self.y);
-  await expect.poll(() => page.evaluate(() => window.__tome!.engine.snapshot()!.turn)).toBeGreaterThan(turn);
+  const waitContext = async () => `tapped ${JSON.stringify(here)} at ${JSON.stringify(self)} on ${under}, mode ${await viewMode(page)}\n${await screenText(page)}`;
+  await expect
+    .poll(() => page.evaluate(() => window.__tome!.engine.snapshot()!.turn), { message: await waitContext() })
+    .toBeGreaterThan(turn);
   expect(await playerPos(page)).toEqual(here);
 });
 
@@ -640,26 +651,30 @@ test('race powers are under their race in Powers, their lettered questions are b
   expect(await panel()).toEqual(before);
 });
 
-test('a Demonologist sees Doom Shield take hold, what it does and the turns it has left, then feels it fade', async ({ page }) => {
-  await page.goto('./?wizard');
-  await waitForEngine(page);
-  await createCharacter(page, 'Demonist', { race: 'Human', cls: 'Warrior', spec: 'Demonologist' });
-  /* Doom Shield is cast from a wielded Demonshield (k_info 789). */
-  await wizardGive(page, '-', 789);
-  const letter = await page.evaluate(() => {
-    const item = window.__tome!.engine.inventory()!.pack.find((i) => /Demonshield/.test(i.name));
+/* Wears an item from the pack, saying yes when tome2 asks before a cursed one is worn. */
+async function wear(page: Page, name: RegExp): Promise<void> {
+  const letter = await page.evaluate((source) => {
+    const item = window.__tome!.engine.inventory()!.pack.find((i) => new RegExp(source).test(i.name));
     return item ? String.fromCharCode(97 + item.i) : '';
-  });
+  }, name.source);
   let text = await screenText(page);
   await sendText(page, `\\w${letter}`);
   text = await waitForSettle(page, text, 5_000);
-  /* A Demonshield is sometimes made cursed, and tome2 asks before it is worn. */
   if (/Really use/.test(text)) {
     await sendText(page, 'y');
     await waitForSettle(page, text, 5_000);
   }
   await dismissMore(page);
   await waitAtCommand(page);
+}
+
+test('a Demonologist sees Doom Shield take hold, what it does and the turns it has left, then feels it fade; Discharge Minion asks for a pet and blows it up; the Illusory Castle says what hurts', async ({ page }) => {
+  await page.goto('./?wizard');
+  await waitForEngine(page);
+  await createCharacter(page, 'Demonist', { race: 'Human', cls: 'Warrior', spec: 'Demonologist' });
+  /* Doom Shield is cast from a wielded Demonshield (k_info 789). */
+  await wizardGive(page, '-', DEMONSHIELD);
+  await wear(page, /Demonshield/);
   const shield = () => page.evaluate(() => window.__tome!.engine.gameState()?.player?.effects?.find((e) => e.id === 'shield') ?? null);
   /* At this level it fails 95% of the time: Intelligence, its casting stat, raised to 18/100 brings that to 5%; mana is restored before each attempt. */
   await wizardCommand(page, 'e\r118\r\x1b');
@@ -724,6 +739,99 @@ test('a Demonologist sees Doom Shield take hold, what it does and the turns it h
   await expect.poll(shield).toBeNull();
   await expect(chip).toBeHidden();
   await expect(page.locator('.feel-float.blessing.faded', { hasText: 'Doom shield fades' })).toBeAttached();
+
+  /* Discharge Minion (from a worn Demonhorn) needs Demonology 10: experience, then the points raised. */
+  await wizardCommand(page, 'x', 5_000_000);
+  await page.keyboard.press('G');
+  await page.locator('.sheet .skill-row', { hasText: 'Demonology' }).click();
+  const raise = page.locator('.sheet [data-action="raise"]');
+  for (let i = 0; i < 12; i++) {
+    const before = (await page.locator('.sheet-subtitle').textContent()) ?? '';
+    await raise.click();
+    await expect(page.locator('.sheet-subtitle')).not.toHaveText(before);
+  }
+  await page.locator('.sheet [data-action="save"]').click();
+  await page.locator('.sheet-card [data-action="save"]').click();
+  await expect(page.locator('.sheet-card')).toBeHidden();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await waitAtCommand(page);
+  await wizardGive(page, '-', DEMONHORN);
+  await wear(page, /Demonhorn/);
+  await summonBeside(page, KOBOLD, true);
+  /* tome2's pet status (MSTATUS_PET), read again before it is tapped, as a pet may wander. */
+  const findPet = () => page.evaluate(() => window.__tome!.engine.gameState()!.monsters!.find((m) => m.status === 3)!);
+  const tap = async (cell: { x: number; y: number }) => {
+    const at = await page.evaluate(({ x, y }) => window.__tome!.mapCellCentre(x, y), cell);
+    await page.mouse.click(at.x, at.y);
+  };
+  /* Casts it until it asks for a pet: a cast can fail (5% at best), and tome2 says so; mana is restored before each attempt. */
+  const discharge = async () => {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      await wizardCommand(page, 'a');
+      const total = await page.evaluate(() => window.__tome!.engine.gameState()?.messageTotal ?? 0);
+      await page.locator('#toolbar [data-action="commands"]').click();
+      await page.locator('.sheet .command', { hasText: 'Magic' }).click();
+      await page.locator('.sheet .spell-row', { hasText: 'Discharge Minion' }).click();
+      let failed = false;
+      await expect
+        .poll(async () => {
+          failed = await page.evaluate((before) => {
+            const state = window.__tome!.engine.gameState();
+            const fresh = (state?.messages ?? []).slice(0, Math.max(0, (state?.messageTotal ?? 0) - before));
+            return fresh.some((m) => /You failed to get the spell off/.test(m.text));
+          }, total);
+          return failed || (await pick.isVisible());
+        })
+        .toBe(true);
+      if (!failed) break;
+      await dismissMore(page);
+      await waitAtCommand(page);
+    }
+    await expect(pick).toContainText('Choose a pet');
+  };
+  /* It asks for a pet: the hero is refused, an empty place is not the default, and tome2's refusal is told. */
+  const pick = page.locator('.prompt-card.point');
+  await discharge();
+  await pick.locator('[data-choose]').click();
+  await expect(page.locator('#toast')).toHaveText('Tap one of your pets on the map first.');
+  const empty = await page.evaluate(() => {
+    const { px, py } = window.__tome!.engine.snapshot()!;
+    const taken = window.__tome!.engine.gameState()!.monsters!;
+    const around = [-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => ({ x: px + dx, y: py + dy })));
+    return around.find((c) => (c.x !== px || c.y !== py) && !taken.some((m) => m.x === c.x && m.y === c.y))!;
+  });
+  await tap(empty);
+  await expect(pick).toContainText('No creature seen there');
+  await expect(pick.locator('[data-choose]')).not.toHaveClass(/primary/);
+  await pick.locator('[data-choose]').click();
+  await expect(page.locator('#toast')).toHaveText('You must target a pet.');
+  await waitAtCommand(page);
+  /* Chosen, the pet explodes and is gone. */
+  await discharge();
+  const pet = await findPet();
+  await tap(pet);
+  await expect(pick).toContainText(`Marked: ${pet.name} (k)`);
+  await expect(pick.locator('[data-choose]')).toHaveClass(/primary/);
+  await pick.locator('[data-choose]').click();
+  const exploded = (text: string) => page.evaluate((text) => window.__tome!.engine.gameState()!.messages!.some((m) => m.text === text), text);
+  await expect.poll(() => exploded(`Your ${pet.name} explodes in a burst of gravity!`)).toBe(true);
+  await waitAtCommand(page);
+  expect(await page.evaluate((id) => window.__tome!.engine.gameState()!.monsters!.some((m) => m.id === id), pet.id)).toBe(false);
+
+  /* The Illusory Castle hurts whoever is in it every few turns, and now says so. */
+  await wizardCommand(page, 'D', ILLUSORY_CASTLE);
+  await wizardCommand(page, 'z');
+  await wizardCommand(page, 'a');
+  const hurt = () => page.evaluate(() => window.__tome!.engine.gameState()!.messages!.some((m) => m.text === 'The illusions of this place assail your mind.'));
+  for (let turn = 0; turn < 12 && !(await hurt()); turn++) {
+    const before = await screenText(page);
+    await sendText(page, '\\,');
+    await waitForSettle(page, before, 2_000).catch(() => undefined);
+    await dismissMore(page);
+    await waitAtCommand(page);
+  }
+  expect(await hurt()).toBe(true);
 });
 
 test('dragging pans the map without moving, long press describes (an altar\'s god too, who can be worshipped), sheets open from the HUD, and a tap acts once on what was pressed', { tag: '@layout' }, async ({ page }) => {

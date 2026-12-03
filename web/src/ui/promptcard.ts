@@ -3,6 +3,7 @@ import { hallsWords, RETURN_KEYS } from '../play/death.ts';
 import { bracketChoices, choiceQuestion, isIrreversible, type PromptKind } from '../play/prompts.ts';
 import { el, iconText, leadIn, stepper, type Stepper } from './dom.ts';
 import { cleanPrompt, numberQuestion, yesNoQuestion } from './prompttext.ts';
+import type { PointPurpose } from '../render/snapshot.ts';
 import type { MessageBox } from './msgbox.ts';
 
 export type CardKind = Extract<PromptKind, 'yesno' | 'quantity' | 'text' | 'direction' | 'aim' | 'choice'>;
@@ -48,11 +49,11 @@ interface ReturnOffer {
 
 /** tome2's question of a point on the map (`tgt_pt`), as the card shows it. */
 export interface PointChoice {
-  /** Any place, or a creature whose kind Genocide erases. */
-  purpose: 'place' | 'genocide';
+  /** Any place, a creature whose kind Genocide erases, or one of the hero's pets. */
+  purpose: PointPurpose;
   /** What lies where tome2's cursor rests ("Cave orc (o)"), or null while it rests on the hero. */
   marked: string | null;
-  /** Choose is the default: false where Genocide's mark shows no creature (one unseen may still be there). */
+  /** Choose is the default: false where the mark shows no creature for a purpose that wants one (one unseen may still be there). */
   sure: boolean;
   /** Why Choose cannot be taken now, if it cannot. */
   refusal?: string;
@@ -70,6 +71,7 @@ const POINT_WORDS: Readonly<Record<PointChoice['purpose'], { title: string; hint
     hint: 'Every creature on this level with its symbol is erased, but uniques and quest foes. Each one costs you some health.',
     unmarked: 'Tap a creature on the map, then Choose.',
   },
+  pet: { title: 'Choose a pet', unmarked: 'Tap one of your pets on the map, then Choose.' },
 };
 
 /**
