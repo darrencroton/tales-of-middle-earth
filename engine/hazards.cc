@@ -1,7 +1,7 @@
 /*
  * Harm done by the place itself, told to the player.
  *
- * Some dungeons hurt everything in them every few turns (d_info's E: line:
+ * Some dungeons hurt the hero (and items on the floor) every few turns (d_info's E: line:
  * the Illusory Castle's illusions, Mount Doom's heat, the Nether Realm, the
  * Void's darkness, the Helcaraxe's cold, Cirith Ungol's foul air, the acid of
  * the drowned places), and some terrain hurts whoever stands on it (f_info's
@@ -10,12 +10,11 @@
  * project_p describes a hit only to a blind hero (a sighted one is expected
  * to have seen the bolt): the hero's health fell with nothing said. The wrap
  * of project() says what hurt them when the hero, not blind, loses health to
- * it, in tome2's message log (so the HUD, history and sounds have it).
+ * it, in tome2's message log.
  *
- * tome2 tells the dungeon's effect from the terrain's only by PROJECT_ITEM
- * (the dungeon's also strikes items). Its loop over the level meant to skip
- * grids that are neither the hero's nor hold an object, but tests the wrong
- * variable and strikes every grid on the hero's row; the wrap skips those.
+ * The dungeon's effect also strikes items (PROJECT_ITEM), the terrain's does
+ * not. The terrain's is given as tome2's source for terrain (`who` -101), so
+ * a death on lava is put down to the lava, not the dungeon.
  *
  * Copyright (c) 1997 Ben Harrison, and others
  *
@@ -27,7 +26,6 @@
 #include "cave.hpp"
 #include "cave_type.hpp"
 #include "defines.hpp"
-#include "dungeon_flag.hpp"
 #include "feature_type.hpp"
 #include "game.hpp"
 #include "player_type.hpp"
@@ -85,8 +83,8 @@ bool __wrap__Z7projectiiiiiii(int who, int rad, int y, int x, int dam, int typ, 
 {
 	if (who != -100) return __real__Z7projectiiiiiii(who, rad, y, x, dam, typ, flg);
 	bool const place = flg & PROJECT_ITEM;
+	if (!place) who = -101;
 	bool const here = (y == p_ptr->py) && (x == p_ptr->px);
-	if (place && !here && !(game->dungeon_flags & DF_DAMAGE_FEAT) && cave[y][x].o_idxs.empty()) return false;
 	bool const blind = p_ptr->blind;
 	s32b const before = p_ptr->chp;
 	bool const done = __real__Z7projectiiiiiii(who, rad, y, x, dam, typ, flg);

@@ -379,16 +379,6 @@ export function isAlly(m: Pick<MonsterState, 'status'>): boolean {
   return m.status > 0;
 }
 
-/** One of the hero's pets (tome2's MSTATUS_PET): not a friend, and not yet a companion. */
-export function isPet(m: Pick<MonsterState, 'status'>): boolean {
-  return m.status === 3;
-}
-
-/** One of the hero's companions (tome2's MSTATUS_COMPANION), who follow them from level to level. */
-export function isCompanion(m: Pick<MonsterState, 'status'>): boolean {
-  return m.status === 4;
-}
-
 export interface ObjectState {
   id: number;
   name: string;

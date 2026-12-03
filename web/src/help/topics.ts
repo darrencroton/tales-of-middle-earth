@@ -244,7 +244,7 @@ export const HELP: readonly HelpGroup[] = [
             ],
           },
           'Their entrances are out on the land, waiting to be found; some open only through quests. Press and hold an entrance to see where it leads.',
-          'Some places hurt everyone in them every few turns: the heat of Mount Doom, the illusions of the Illusory Castle, the cold of the Helcaraxë, the darkness of the Void. Lava, fire and ice hurt whoever stands on them. The message log says what hurt you; resisting its element eases it.',
+          'Some places hurt you every few turns while you are in them: the heat of Mount Doom, the illusions of the Illusory Castle, the cold of the Helcaraxë, the darkness of the Void. Lava, fire and ice hurt whoever stands on them. The message log says what hurt you; resisting its element eases it.',
         ],
         see: ['stairs', 'quests'],
       },

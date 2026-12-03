@@ -769,15 +769,19 @@ test('a Demonologist sees Doom Shield take hold, what it does and the turns it h
   await discharge();
   await pick.locator('[data-choose]').click();
   await expect(page.locator('#toast')).toHaveText('Tap one of your pets on the map first.');
-  const hero = await page.evaluate(() => window.__tome!.engine.snapshot()!);
-  const empty = { x: 2 * hero.px - kobold.x, y: 2 * hero.py - kobold.y };
+  const empty = await page.evaluate(() => {
+    const { px, py } = window.__tome!.engine.snapshot()!;
+    const taken = window.__tome!.engine.gameState()!.monsters!;
+    const around = [-1, 0, 1].flatMap((dy) => [-1, 0, 1].map((dx) => ({ x: px + dx, y: py + dy })));
+    return around.find((c) => (c.x !== px || c.y !== py) && !taken.some((m) => m.x === c.x && m.y === c.y))!;
+  });
   await tap(empty);
   await expect(pick).toContainText('No creature seen there');
   await expect(pick.locator('[data-choose]')).not.toHaveClass(/primary/);
   await pick.locator('[data-choose]').click();
   await expect(page.locator('#toast')).toHaveText('You must target a pet.');
   await waitAtCommand(page);
-  /* Chosen, the pet explodes (tome2 wiped it before reading its health, so its blast did nothing) and is gone. */
+  /* Chosen, the pet explodes and is gone. */
   await discharge();
   await tap(kobold);
   await expect(pick).toContainText('Marked: Kobold (k)');

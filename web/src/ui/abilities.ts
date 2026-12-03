@@ -33,7 +33,7 @@ export class Abilities {
   private styleKey = '';
   private fighting: FightingStyle = { weapons: true, magic: true };
   private stealing = false;
-  /* Spells, powers and skill actions, read again each game turn and whenever skill points, mana or piety change (a skill raised or an ability learnt takes no turn, nor does every change to mana). */
+  /* Spells, powers and skill actions, read again each game turn and whenever skill points, mana or piety change, which can happen without a turn passing (a skill raised, an ability learnt). */
   private spellsCache: { key: string; spells: SpellState | null } | null = null;
   /* The game turn the audio last heard the hero's gear. */
   private gearTurn = -1;

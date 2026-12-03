@@ -26,13 +26,13 @@
  * hurts the hero for each, so tome2 lets them feel it.
  *
  * Discharge Minion, Unholy Word and taking a companion ask for one of the
- * hero's pets (`choosing_point` 3). tome2's Discharge Minion wipes the pet
- * before reading its health, so its blast did nothing, and Unholy Word says a
- * pet turns against the hero without turning it; their wraps cast them as
- * tome2 means them, saying what happened, and both say why when the point
- * chosen holds no creature, as tome2's companion command does. Convey recall
- * says so when the point chosen holds nothing for it, and Magelock at level
- * 40, which tome2's test refused everywhere, places its glyph where it may.
+ * hero's pets (`choosing_point` 3). The wraps of the two spells cast them as
+ * their descriptions tell: the pet chosen explodes where it stands, its blast
+ * as strong as its health was, or turns against the hero; each says so, and
+ * says why when the point chosen holds no creature, as tome2's companion
+ * command does. Convey recall says so when the point chosen holds nothing for
+ * it, and Magelock from level 40 places its glyph on a floor in view that is
+ * not permanent.
  *
  * Copyright (c) 1997 Ben Harrison, and others
  *
@@ -164,13 +164,20 @@ void set_panel(int row, int col)
 	p_ptr->redraw |= PR_MAP;
 }
 
-/* Asks for a point (tgt_pt, through its wrap) for a purpose. */
-bool choose_point(int purpose, int *x, int *y)
+/* Runs `ask` with the points tome2 asks for meanwhile flagged as for `purpose`. */
+template <typename F>
+auto for_purpose(int purpose, F ask)
 {
 	point_purpose = purpose;
-	bool const chosen = tgt_pt(x, y);
+	auto const result = ask();
 	point_purpose = PLACE;
-	return chosen;
+	return result;
+}
+
+/* Asks for one of the hero's pets (tgt_pt, through its wrap). */
+bool choose_pet(int *x, int *y)
+{
+	return for_purpose(PET, [&] { return tgt_pt(x, y); });
 }
 
 /* One of the hero's pets chosen on the map, or nullptr, saying why not as tome2 does. */
@@ -209,9 +216,7 @@ void note_genocide(bool mass, F real)
 	}
 	auto const before = creatures();
 	pick = Pick();
-	point_purpose = mass ? PLACE : GENOCIDE;
-	real();
-	point_purpose = PLACE;
+	for_purpose(mass ? PLACE : GENOCIDE, [&] { real(); return true; });
 	g.outcome = "cast";
 	if (!mass)
 	{
@@ -336,11 +341,11 @@ void __wrap__Z13mass_genocidev()
 	note_genocide(true, __real__Z13mass_genocidev);
 }
 
-/* tome2's Discharge Minion: the pet chosen explodes in a burst of gravity, its damage drawn from the health it had. */
+/* tome2's Discharge Minion: the pet chosen explodes where it stands in a burst of gravity, its damage drawn from the health it had. */
 casting_result __wrap__Z27demonology_discharge_minionv()
 {
 	int x, y;
-	if (!choose_point(PET, &x, &y)) return NO_CAST;
+	if (!choose_pet(&x, &y)) return NO_CAST;
 	monster_type *m_ptr = chosen_pet(x, y);
 	if (!m_ptr) return NO_CAST;
 	s32b dam = m_ptr->hp;
@@ -350,7 +355,7 @@ casting_result __wrap__Z27demonology_discharge_minionv()
 	monster_desc(name, m_ptr, 0);
 	msg_format("%^s explodes in a burst of gravity!", name);
 	delete_monster_idx(cave[y][x].m_idx);
-	project(0, 2, y, x, dam, GF_GRAVITY, PROJECT_STOP | PROJECT_GRID | PROJECT_ITEM | PROJECT_KILL);
+	project(0, 2, y, x, dam, GF_GRAVITY, PROJECT_JUMP | PROJECT_GRID | PROJECT_ITEM | PROJECT_KILL);
 	return CAST;
 }
 
@@ -358,7 +363,7 @@ casting_result __wrap__Z27demonology_discharge_minionv()
 casting_result __wrap__Z22demonology_unholy_wordv()
 {
 	int x, y;
-	if (!choose_point(PET, &x, &y)) return NO_CAST;
+	if (!choose_pet(&x, &y)) return NO_CAST;
 	monster_type *m_ptr = chosen_pet(x, y);
 	if (!m_ptr) return NO_CAST;
 	char name[80];
@@ -379,14 +384,11 @@ casting_result __wrap__Z22demonology_unholy_wordv()
 
 void __wrap__Z16do_cmd_companionv()
 {
-	point_purpose = PET;
-	__real__Z16do_cmd_companionv();
-	point_purpose = PLACE;
+	for_purpose(PET, [] { __real__Z16do_cmd_companionv(); return true; });
 }
 
 casting_result __wrap__Z13convey_recallv()
 {
-	pick = Pick();
 	casting_result const result = __real__Z13convey_recallv();
 	if (result == NO_CAST && pick.chosen) msg_print("There is nothing there to convey.");
 	return result;

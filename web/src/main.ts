@@ -19,13 +19,14 @@ import { MacroRunner, type Macro } from './play/macro.ts';
 import { classifyPrompt, directionDigit, isAdjacent, isYesNo, type PromptKind } from './play/prompts.ts';
 import { goAction, rubbleBeside, TAP_AGAIN, tapAction, type TapAction } from './play/travel.ts';
 import { genocideTelling } from './play/genocide.ts';
+import { COMPANION, PET } from './play/companions.ts';
 import { Journeys } from './play/journeys.ts';
 import { HeroMemoryKeeper } from './play/heromemory.ts';
 import { Conversation } from './play/conversation.ts';
 import { abandonMacro, finishMacro, leaveTombMacro, quitMacro } from './play/quit.ts';
 import { gridDistance } from './play/pathfinding.ts';
 import { questKey } from './play/mapmemory.ts';
-import { isCompanion, isHostile, isNeutral, isPet, LEAD_LINES, leadInMessages, newMessages, type GameState, type GenocideState, type LevelQuest, type LevelSnapshot, type MessageState, type MonsterState, type PointPurpose } from './render/snapshot.ts';
+import { isHostile, isNeutral, LEAD_LINES, leadInMessages, newMessages, type GameState, type GenocideState, type LevelQuest, type LevelSnapshot, type MessageState, type MonsterState, type PointPurpose } from './render/snapshot.ts';
 import { acquireSessionLock } from './saves.ts';
 import { Backup } from './backup.ts';
 import { Transfer } from './ui/transfer.ts';
@@ -606,14 +607,14 @@ const MARK_PET = 'Tap one of your pets on the map first.';
 const MARK_PLACE = 'Tap a place on the map first.';
 const NOT_YOU = 'Choose a creature, not yourself.';
 const NOT_THERE = 'The edge of the level cannot be chosen.';
-const NOT_PET = 'Only one of your pets can be chosen.';
+const NOT_PET = 'That is not one of your pets.';
 const NOT_COMPANION = 'A companion cannot be chosen, only a pet.';
 
 /** Why Choose cannot be taken for what is marked: the hero where a creature is wanted, or a creature seen that is not a pet where a pet is. */
 function pointRefusal(purpose: PointPurpose, onHero: boolean, creature: MonsterState | undefined): string | undefined {
   if (purpose === 'place') return undefined;
   if (onHero) return purpose === 'pet' ? MARK_PET : MARK_CREATURE;
-  if (purpose === 'pet' && creature && !isPet(creature)) return isCompanion(creature) ? NOT_COMPANION : NOT_PET;
+  if (purpose === 'pet' && creature && creature.status !== PET) return creature.status === COMPANION ? NOT_COMPANION : NOT_PET;
   return undefined;
 }
 
@@ -646,8 +647,8 @@ function pointChoice(snap: LevelSnapshot): PointChoice {
 /**
  * A tap on the map while tome2 asks for a point: marks the place (tome2's
  * cursor is put there, and a key that moves it nowhere shows it), or chooses
- * the place marked. A tap on the hero only marks the hero (not for
- * Genocide), so it never chooses the hero's own place by mistake; Choose can.
+ * the place marked. A tap on the hero only marks the hero (not when a
+ * creature or a pet is wanted), so it never chooses the hero's own place by mistake; Choose can.
  * A tap while tome2 has stopped asking (the chosen magic under way) does
  * nothing.
  */
