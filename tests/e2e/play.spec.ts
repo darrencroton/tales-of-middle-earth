@@ -181,8 +181,15 @@ test('tapping the map steps towards unseen ground, travels along a known path, a
   const here = await playerPos(page);
   const turn = await page.evaluate(() => window.__tome!.engine.snapshot()!.turn);
   const self = await page.evaluate(([x, y]) => window.__tome!.mapCellCentre(x, y), [here.x, here.y] as const);
+  const under = await page.evaluate(({ x, y }) => {
+    const hit = document.elementFromPoint(x, y);
+    return `${hit?.tagName}#${hit?.id}.${hit?.className}`;
+  }, self);
   await page.mouse.click(self.x, self.y);
-  await expect.poll(() => page.evaluate(() => window.__tome!.engine.snapshot()!.turn)).toBeGreaterThan(turn);
+  const waitContext = async () => `tapped ${JSON.stringify(here)} at ${JSON.stringify(self)} on ${under}, mode ${await viewMode(page)}\n${await screenText(page)}`;
+  await expect
+    .poll(() => page.evaluate(() => window.__tome!.engine.snapshot()!.turn), { message: await waitContext() })
+    .toBeGreaterThan(turn);
   expect(await playerPos(page)).toEqual(here);
 });
 
