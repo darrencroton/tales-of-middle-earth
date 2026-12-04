@@ -36,7 +36,7 @@ export interface CellAppearance {
   terrain: boolean;
   /** A landmark's symbol (a shop's door, stairs...): drawn bold, and as a dot where the map is too small for symbols. */
   landmark: boolean;
-  /** A dark edge drawn round a bright symbol on bright ground (the hero on torchlit ice), or null. */
+  /** A dark edge drawn round a symbol too close to its ground (the hero on torchlit ice), or null. */
   outline: RGB | null;
 }
 
@@ -50,8 +50,8 @@ export interface AppearanceContext {
 const MEMORY_TINT: RGB = [0.0, 0.02, 0.09];
 /** Least luminance of a landmark's symbol before light and memory. */
 const LANDMARK_LUMINANCE = 0.45;
-/** Least luminance of a symbol's own colour for it to keep that colour and take an outline on bright ground rather than be lightened. */
-const BRIGHT_SYMBOL = 0.5;
+/** Least luminance of a symbol's own colour for it to keep that colour and take an outline rather than be recoloured (slate is below, orange above). */
+const BRIGHT_SYMBOL = 0.55;
 const HALLUCINATION_GLYPHS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ&!?=$|"~';
 const UNKNOWN_MATERIAL: Material = {
   glyph: null,

@@ -77,10 +77,13 @@ export function lifted(a: RGB, minLuminance: number): RGB {
 }
 
 const WHITE: RGB = [1, 1, 1];
+const BLACK: RGB = [0, 0, 0];
 const WEIGHTS: RGB = [0.2126, 0.7152, 0.0722];
-/** Least separation between a symbol and its ground (Brogue's MIN_COLOR_DIFF of 600, raised to 1000, on a 0..1 scale). */
+/** Least separation a symbol keeps from its ground before it is outlined (Brogue's MIN_COLOR_DIFF of 600, raised to 1000, on a 0..1 scale). */
 export const MIN_SEPARATION = 0.1;
-/** How dark a bright symbol's outline is, as a share of its ground. */
+/** Least separation a dim symbol keeps from its ground before it is recoloured (Brogue's own MIN_COLOR_DIFF). */
+export const MIN_RECOLOUR = 0.06;
+/** How dark an outline is, as a share of its ground. */
 const OUTLINE_SHADE = 0.2;
 
 function clamped(a: RGB): RGB {
@@ -93,14 +96,14 @@ export function separation(a: RGB, b: RGB): number {
   return WEIGHTS[0] * (x[0] - y[0]) ** 2 + WEIGHTS[1] * (x[1] - y[1]) ** 2 + WEIGHTS[2] * (x[2] - y[2]) ** 2;
 }
 
-/** The least share of white that mixed into `fg` brings it `MIN_SEPARATION` from `bg`: above 1 when even white does not. */
-function whiteningNeeded(fg: RGB, bg: RGB): number {
+/** The least share of `target` that mixed into `fg` brings it `MIN_RECOLOUR` from `bg`: above 1 when even `target` does not. */
+function mixNeeded(fg: RGB, bg: RGB, target: RGB): number {
   let a = 0;
   let b = 0;
-  let c = -MIN_SEPARATION;
+  let c = -MIN_RECOLOUR;
   for (let i = 0; i < 3; i++) {
     const gap = fg[i] - bg[i];
-    const room = 1 - fg[i];
+    const room = target[i] - fg[i];
     a += WEIGHTS[i] * room * room;
     b += 2 * WEIGHTS[i] * gap * room;
     c += WEIGHTS[i] * gap * gap;
@@ -115,19 +118,24 @@ export interface Separated {
 }
 
 /**
- * Keeps a symbol readable on its ground, after Brogue's separateColors. A dim symbol is lightened just enough
- * towards white; a bright one (or a dim one even white would not part from its ground) keeps its colour and
- * gets a dark outline, deepening from nothing as the two come closer.
+ * Keeps a symbol readable on its ground, after Brogue's separateColors. A dim symbol is moved just far enough
+ * from its ground on the side it is on (darker towards black, lighter towards white; the other side when that
+ * one cannot reach); a bright one, or a dim one neither side parts from its ground, keeps its colour and gets
+ * a dark outline, deepening from nothing as the two come closer.
  */
 export function separate(fg: RGB, bg: RGB, bright: boolean): Separated {
   const gap = separation(fg, bg);
-  if (gap >= MIN_SEPARATION) return { fg, outline: null };
   const f = clamped(fg);
   const ground = clamped(bg);
   if (!bright) {
-    const t = whiteningNeeded(f, ground);
-    if (t <= 1) return { fg: mix(f, WHITE, t), outline: null };
+    if (gap >= MIN_RECOLOUR) return { fg, outline: null };
+    const sides = luminance(f) < luminance(ground) ? [BLACK, WHITE] : [WHITE, BLACK];
+    for (const target of sides) {
+      const t = mixNeeded(f, ground, target);
+      if (t <= 1) return { fg: mix(f, target, t), outline: null };
+    }
   }
+  if (gap >= MIN_SEPARATION) return { fg, outline: null };
   const strength = Math.min(1, 2 * (1 - gap / MIN_SEPARATION));
   return { fg, outline: mix(ground, scale(ground, OUTLINE_SHADE), strength) };
 }

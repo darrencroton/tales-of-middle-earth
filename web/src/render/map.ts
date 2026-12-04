@@ -343,6 +343,7 @@ export class MapRenderer {
     const pulse = animate ? 0.65 + 0.35 * Math.sin(time * 6) : 1;
     const line = Math.max(1, Math.round(1.5 * this.dpr));
     ctx.lineWidth = line;
+    ctx.lineJoin = 'miter';
 
     if (this.highlight && performance.now() < this.highlightUntil) {
       ctx.strokeStyle = toCss(scale(ACCENT, pulse));
