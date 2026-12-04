@@ -21,6 +21,8 @@ export const HIT_FLASH_MS = 450;
 export const MIN_ZOOM = 12;
 export const MAX_ZOOM = 48;
 const CELL_ASPECT = 0.62;
+/** Width of the outline stroked round a symbol, as a share of the font size (half of it shows outside the symbol). */
+const OUTLINE_WIDTH = 0.15;
 
 /** Glyphs with most of their weight low down, lifted so they read as centred. */
 const OPTICAL_LIFT: Readonly<Record<string, number>> = { '▲': 1 / 12 };
@@ -284,6 +286,8 @@ export class MapRenderer {
     }
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = Math.max(this.dpr, fontPx * OUTLINE_WIDTH);
 
     const appearanceCtx = {
       frame: { snap, emissive: this.emissive, time, animate },
@@ -314,10 +318,16 @@ export class MapRenderer {
           continue;
         }
         if (!cell.solid && cell.glyph !== ' ') {
-          ctx.fillStyle = toCss(cell.fg);
           const offset = this.glyphOffset(cell.glyph, cell.terrain);
+          const cx = left + width / 2;
+          const cy = top + height / 2 + offset;
           if (cell.landmark) ctx.font = landmarkFont;
-          ctx.fillText(cell.glyph, left + width / 2, top + height / 2 + offset);
+          if (cell.outline) {
+            ctx.strokeStyle = toCss(cell.outline);
+            ctx.strokeText(cell.glyph, cx, cy);
+          }
+          ctx.fillStyle = toCss(cell.fg);
+          ctx.fillText(cell.glyph, cx, cy);
           if (cell.landmark) ctx.font = font;
         }
       }
@@ -333,6 +343,7 @@ export class MapRenderer {
     const pulse = animate ? 0.65 + 0.35 * Math.sin(time * 6) : 1;
     const line = Math.max(1, Math.round(1.5 * this.dpr));
     ctx.lineWidth = line;
+    ctx.lineJoin = 'miter';
 
     if (this.highlight && performance.now() < this.highlightUntil) {
       ctx.strokeStyle = toCss(scale(ACCENT, pulse));
