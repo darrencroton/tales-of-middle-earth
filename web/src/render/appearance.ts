@@ -5,9 +5,11 @@ import {
   cellNoise,
   desaturate,
   lifted,
+  luminance,
   mix,
   multiply,
   scale,
+  separate,
   type RGB,
 } from './colour.ts';
 import { lightAt, type LightFrame } from './lighting.ts';
@@ -34,6 +36,8 @@ export interface CellAppearance {
   terrain: boolean;
   /** A landmark's symbol (a shop's door, stairs...): drawn bold, and as a dot where the map is too small for symbols. */
   landmark: boolean;
+  /** A dark edge drawn round a bright symbol on bright ground (the hero on torchlit ice), or null. */
+  outline: RGB | null;
 }
 
 export interface AppearanceContext {
@@ -46,6 +50,8 @@ export interface AppearanceContext {
 const MEMORY_TINT: RGB = [0.0, 0.02, 0.09];
 /** Least luminance of a landmark's symbol before light and memory. */
 const LANDMARK_LUMINANCE = 0.45;
+/** Least luminance of a symbol's own colour for it to keep that colour and take an outline on bright ground rather than be lightened. */
+const BRIGHT_SYMBOL = 0.5;
 const HALLUCINATION_GLYPHS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ&!?=$|"~';
 const UNKNOWN_MATERIAL: Material = {
   glyph: null,
@@ -105,6 +111,7 @@ export function cellAppearance(ctx: AppearanceContext, x: number, y: number): Ce
   if (landmark) fg = lifted(fg, LANDMARK_LUMINANCE);
   /* Plain terrain's symbol takes the light; a landmark's, like a creature's or an item's, keeps most of its own colour. */
   const symbolShaded = isTerrain && !landmark;
+  let own = fg;
 
   const solid = isTerrain && mat.solid && glyphMode === 'brogue';
   if (mat.solid) bg = scale(bg, 0.9 + 0.2 * cellHash(x, y));
@@ -135,8 +142,13 @@ export function cellAppearance(ctx: AppearanceContext, x: number, y: number): Ce
   if (snap.hallucinating && !isTerrain && layer !== LAYER_PLAYER) {
     const phase = Math.floor(time * 2);
     fg = BASE_ATTR_COLOURS[1 + Math.floor(cellHash(x, y, phase) * 15)];
+    own = fg;
     glyph = HALLUCINATION_GLYPHS[Math.floor(cellHash(y, x, phase) * HALLUCINATION_GLYPHS.length)];
   }
 
-  return { glyph, fg, bg, solid, terrain: isTerrain, landmark };
+  /* A symbol that keeps its own colour (the hero, creatures, items, landmarks) is kept apart from its ground; plain terrain blends in. */
+  let outline: RGB | null = null;
+  if (!symbolShaded) ({ fg, outline } = separate(fg, bg, luminance(own) >= BRIGHT_SYMBOL));
+
+  return { glyph, fg, bg, solid, terrain: isTerrain, landmark, outline };
 }

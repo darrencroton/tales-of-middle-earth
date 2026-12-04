@@ -2,7 +2,7 @@ import { FlameField } from '../../web/src/render/fire.ts';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { cellAppearance, rememberedColour, type AppearanceContext } from '../../web/src/render/appearance.ts';
-import { BASE_ATTR_COLOURS, cellHash, desaturate, luminance, mix, toCss } from '../../web/src/render/colour.ts';
+import { BASE_ATTR_COLOURS, MIN_SEPARATION, cellHash, desaturate, luminance, mix, separate, separation, toCss } from '../../web/src/render/colour.ts';
 import { drawnEffects } from '../../web/src/render/effects.ts';
 import { computeEmissive, falloff, hasLineOfLight, lightAt, type LightFrame } from '../../web/src/render/lighting.ts';
 import { FB_FLOOR, FB_NO_VISION, FB_NO_WALK, FB_WALL, buildMaterials, classifyFeature, type FeatureInfo } from '../../web/src/render/materials.ts';
@@ -13,6 +13,7 @@ import {
   CAVE_SEEN,
   LAYER_MONSTER,
   LAYER_MULTI_HUED,
+  LAYER_PLAYER,
   LAYER_TERRAIN,
   type LevelSnapshot,
 } from '../../web/src/render/snapshot.ts';
@@ -26,10 +27,12 @@ const FEATURES: FeatureInfo[] = [
   feature('granite wall', FB_WALL | FB_NO_VISION | FB_NO_WALK, '#'),
   feature('pool of deep lava', FB_FLOOR, '.', 12),
   feature('Building', FB_FLOOR, '7', 8),
+  feature('ice', FB_FLOOR),
 ];
 const WALL = 2;
 const LAVA = 3;
 const SHOP = 4;
+const ICE = 5;
 
 describe('colour helpers', () => {
   it('formats and clamps CSS colours', () => {
@@ -41,6 +44,21 @@ describe('colour helpers', () => {
     const grey = desaturate([1, 0, 0], 1);
     assert.ok(Math.abs(grey[0] - grey[1]) < 1e-9 && Math.abs(grey[1] - grey[2]) < 1e-9);
     assert.ok(Math.abs(luminance(grey) - luminance([1, 0, 0])) < 1e-9);
+  });
+
+  it('keeps a symbol apart from its ground', () => {
+    const white: [number, number, number] = [1, 1, 1];
+    assert.deepEqual(separate(white, [0.2, 0.15, 0.1], true), { fg: white, outline: null }, 'nothing changes on dark ground');
+    const onIce = separate(white, [0.92, 0.99, 0.8], true);
+    assert.deepEqual(onIce.fg, white, 'a bright symbol keeps its colour');
+    assert.ok(onIce.outline && luminance(onIce.outline) < 0.25, 'and gets a dark outline');
+    const dim = separate([0.3, 0.3, 0.3], [0.24, 0.18, 0.11], false);
+    assert.equal(dim.outline, null);
+    assert.ok(Math.abs(separation(dim.fg, [0.24, 0.18, 0.11]) - MIN_SEPARATION) < 1e-9, 'a dim symbol is lightened just enough');
+    assert.ok(separate([0.3, 0.3, 0.3], [0.95, 0.95, 0.95], false).outline === null, 'a dim symbol on pale ground is already apart');
+    const close = separate(white, [0.85, 0.85, 0.85], true).outline!;
+    const touching = separate(white, [0.95, 0.95, 0.95], true).outline!;
+    assert.ok(luminance(close) / 0.85 > luminance(touching) / 0.95, 'the outline deepens as the two come closer');
   });
 
   it('hashes cells deterministically into 0..1', () => {
@@ -178,6 +196,16 @@ describe('cell appearance', () => {
     assert.ok(luminance(remembered.bg) < 0.1, 'the building stays dark');
     snap.info[1] = 0;
     assert.equal(cellAppearance(context(snap), 1, 0)?.landmark, false, 'a landmark the hero does not know is not told apart');
+  });
+
+  it('outlines the hero on torchlit ice, never plain terrain', () => {
+    const snap = snapshot(2, 1, { info: new Uint16Array(2).fill(CAVE_SEEN | CAVE_GLOW | CAVE_PLIT), feat: new Uint8Array([ICE, ICE]) });
+    snap.layer[0] = LAYER_PLAYER;
+    snap.glyph[0] = '@'.charCodeAt(0);
+    const hero = cellAppearance(context(snap), 0, 0)!;
+    assert.deepEqual(hero.fg, BASE_ATTR_COLOURS[1], 'the hero stays white');
+    assert.ok(hero.outline && luminance(hero.outline) < luminance(hero.bg) / 2);
+    assert.equal(cellAppearance(context(snap), 1, 0)?.outline, null);
   });
 
   it('keeps monsters vivid in dim light', () => {
