@@ -117,20 +117,22 @@ export interface Separated {
   outline: RGB | null;
 }
 
+/** How a symbol is kept from its ground: outlined, keeping its colour, or recoloured darker or lighter. */
+export type Parting = 'outline' | 'darken' | 'lighten';
+
 /**
  * Keeps a symbol readable on its ground, after Brogue's separateColors. A dim symbol is moved just far enough
- * from its ground on the side it is on (darker towards black, lighter towards white; the other side when that
- * one cannot reach); a bright one, or a dim one neither side parts from its ground, keeps its colour and gets
- * a dark outline, deepening from nothing as the two come closer.
+ * from its ground, towards black (`darken`) or white (`lighten`; the other way when that one cannot reach);
+ * a bright one (`outline`), or a dim one neither way parts from its ground, keeps its colour and gets a dark
+ * outline, deepening from nothing as the two come closer.
  */
-export function separate(fg: RGB, bg: RGB, bright: boolean): Separated {
+export function separate(fg: RGB, bg: RGB, parting: Parting): Separated {
   const gap = separation(fg, bg);
   const f = clamped(fg);
   const ground = clamped(bg);
-  if (!bright) {
+  if (parting !== 'outline') {
     if (gap >= MIN_RECOLOUR) return { fg, outline: null };
-    const sides = luminance(f) < luminance(ground) ? [BLACK, WHITE] : [WHITE, BLACK];
-    for (const target of sides) {
+    for (const target of parting === 'darken' ? [BLACK, WHITE] : [WHITE, BLACK]) {
       const t = mixNeeded(f, ground, target);
       if (t <= 1) return { fg: mix(f, target, t), outline: null };
     }

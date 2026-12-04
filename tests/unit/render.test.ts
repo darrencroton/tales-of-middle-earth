@@ -48,20 +48,20 @@ describe('colour helpers', () => {
 
   it('keeps a symbol apart from its ground', () => {
     const white: [number, number, number] = [1, 1, 1];
-    assert.deepEqual(separate(white, [0.2, 0.15, 0.1], true), { fg: white, outline: null }, 'nothing changes on dark ground');
-    const onIce = separate(white, [0.92, 0.99, 0.8], true);
+    assert.deepEqual(separate(white, [0.2, 0.15, 0.1], 'outline'), { fg: white, outline: null }, 'nothing changes on dark ground');
+    const onIce = separate(white, [0.92, 0.99, 0.8], 'outline');
     assert.deepEqual(onIce.fg, white, 'a bright symbol keeps its colour');
     assert.ok(onIce.outline && luminance(onIce.outline) < 0.25, 'and gets a dark outline');
     const floor: [number, number, number] = [0.24, 0.18, 0.11];
-    const dim = separate([0.3, 0.3, 0.3], floor, false);
+    const dim = separate([0.3, 0.3, 0.3], floor, 'lighten');
     assert.equal(dim.outline, null);
     assert.ok(Math.abs(separation(dim.fg, floor) - MIN_RECOLOUR) < 1e-9, 'a dim symbol is moved just far enough');
-    assert.ok(luminance(dim.fg) > 0.3, 'on the side it is on: lighter');
-    const darker = separate([0.45, 0.45, 0.45], [0.6, 0.6, 0.6], false);
-    assert.ok(luminance(darker.fg) < 0.45, 'or darker, never through its ground');
-    assert.equal(separate([0.3, 0.3, 0.3], [0.95, 0.95, 0.95], false).outline, null, 'a dim symbol on pale ground is already apart');
-    const close = separate(white, [0.85, 0.85, 0.85], true).outline!;
-    const touching = separate(white, [0.95, 0.95, 0.95], true).outline!;
+    assert.ok(luminance(dim.fg) > 0.3, 'lighter');
+    const darker = separate([0.45, 0.45, 0.45], [0.6, 0.6, 0.6], 'darken');
+    assert.ok(luminance(darker.fg) < 0.45, 'or darker');
+    assert.equal(separate([0.3, 0.3, 0.3], [0.95, 0.95, 0.95], 'darken').outline, null, 'a dim symbol on pale ground is already apart');
+    const close = separate(white, [0.85, 0.85, 0.85], 'outline').outline!;
+    const touching = separate(white, [0.95, 0.95, 0.95], 'outline').outline!;
     assert.ok(luminance(close) / 0.85 > luminance(touching) / 0.95, 'the outline deepens as the two come closer');
   });
 
@@ -210,6 +210,15 @@ describe('cell appearance', () => {
     assert.deepEqual(hero.fg, BASE_ATTR_COLOURS[1], 'the hero stays white');
     assert.ok(hero.outline && luminance(hero.outline) < luminance(hero.bg) / 2);
     assert.equal(cellAppearance(context(snap), 1, 0)?.outline, null);
+  });
+
+  it('keeps a dim symbol on one side of its ground while the torch flickers', () => {
+    const snap = snapshot(3, 1, { info: new Uint16Array(3).fill(CAVE_SEEN | CAVE_PLIT), feat: new Uint8Array(3).fill(ICE) });
+    snap.layer[2] = LAYER_MONSTER;
+    snap.attr[2] = 2;
+    const frames = Array.from({ length: 200 }, (_, k) => cellAppearance({ ...context(snap), frame: { ...context(snap).frame, time: k * 0.037, animate: true } }, 2, 0)!);
+    const darker = frames.map((c) => luminance(c.fg) < luminance(c.bg));
+    assert.ok(darker.every((d) => d === darker[0]));
   });
 
   it('keeps monsters vivid in dim light', () => {

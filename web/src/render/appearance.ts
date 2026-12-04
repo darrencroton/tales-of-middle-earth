@@ -10,6 +10,7 @@ import {
   multiply,
   scale,
   separate,
+  type Parting,
   type RGB,
 } from './colour.ts';
 import { lightAt, type LightFrame } from './lighting.ts';
@@ -75,6 +76,13 @@ function shimmerColour(palette: readonly RGB[], x: number, y: number, time: numb
   return attrColour(index, palette);
 }
 
+/** How a symbol is kept from its ground: a bright one outlined; a dim one moved away on the side of its calm ground it is on, so flickering light never turns it over. */
+function parting(own: RGB, calmGround: () => RGB): Parting {
+  const l = luminance(own);
+  if (l >= BRIGHT_SYMBOL) return 'outline';
+  return l < luminance(calmGround()) ? 'darken' : 'lighten';
+}
+
 /**
  * Resolves the glyph and lit colours for one map cell, or null for unknown cells.
  */
@@ -115,6 +123,8 @@ export function cellAppearance(ctx: AppearanceContext, x: number, y: number): Ce
 
   const solid = isTerrain && mat.solid && glyphMode === 'brogue';
   if (mat.solid) bg = scale(bg, 0.9 + 0.2 * cellHash(x, y));
+  /* The ground without its dance or flicker. */
+  let calm = bg;
 
   if (mat.dance && animate) {
     const n = cellNoise(x, y, time, 1.3);
@@ -126,6 +136,7 @@ export function cellAppearance(ctx: AppearanceContext, x: number, y: number): Ce
   if (effect !== NO_EFFECT) {
     const gas = attrColour(effect, palette);
     bg = mix(bg, scale(gas, 0.55), 0.6);
+    calm = mix(calm, scale(gas, 0.55), 0.6);
   }
 
   if (visible) {
@@ -148,7 +159,7 @@ export function cellAppearance(ctx: AppearanceContext, x: number, y: number): Ce
 
   /* A symbol that keeps its own colour (the hero, creatures, items, landmarks) is kept apart from its ground; plain terrain blends in. */
   let outline: RGB | null = null;
-  if (!symbolShaded) ({ fg, outline } = separate(fg, bg, luminance(own) >= BRIGHT_SYMBOL));
+  if (!symbolShaded) ({ fg, outline } = separate(fg, bg, parting(own, () => (visible ? multiply(calm, lightAt({ ...frame, animate: false }, x, y)) : rememberedColour(calm, 0.32)))));
 
   return { glyph, fg, bg, solid, terrain: isTerrain, landmark, outline };
 }
