@@ -120,7 +120,7 @@ extern int choosing_point;
 void json_genocide(JsonWriter &w);
 void json_terrain(JsonWriter &w);
 bool hero_pushes_past(monster_type const *m_ptr);
-bool takes_hero_place(monster_type const *m_ptr);
+bool makes_way(monster_type const *m_ptr);
 bool point_hint(std::string const &msg);
 
 /* Shared with the other exports (engine/knowledge.cc, engine/homes.cc). */
@@ -1860,7 +1860,7 @@ EMSCRIPTEN_KEEPALIVE char const *web_state_json(int max_messages)
 		w.field("target", inView && !p_ptr->image && !(r_ptr->flags & RF_NO_TARGET) ? 1 : 0);
 		w.field("quest", (m_ptr->mflag & MFLAG_QUEST) ? 1 : 0);
 		w.field("level", r_ptr->level);
-		if (hero_pushes_past(m_ptr)) w.field("swap", takes_hero_place(m_ptr) ? 2 : 1);
+		if (hero_pushes_past(m_ptr)) w.field("swap", makes_way(m_ptr) ? 2 : 1);
 		w.end_object();
 	}
 	w.end_array();
