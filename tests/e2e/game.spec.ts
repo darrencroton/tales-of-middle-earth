@@ -371,7 +371,7 @@ test('a hero in Adventure mode returns from every death until they accept it, an
         for (let dx = -1; dx <= 1; dx++) {
           const x = snap.px + dx;
           const y = snap.py + dy;
-          if ((dx || dy) && x >= 0 && y >= 0 && x < snap.width && y < snap.height && (features[snap.feat[y * snap.width + x]]?.flags ?? 0) & 4) open++;
+          if ((dx || dy) && x >= 0 && y >= 0 && x < snap.width && y < snap.height && !((features[snap.feat[y * snap.width + x]]?.flags ?? 1) & 1)) open++;
         }
       }
       return open;

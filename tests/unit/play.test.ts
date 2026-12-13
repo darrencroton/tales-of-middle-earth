@@ -5,7 +5,7 @@ import { findPath, floodFill, gridDistance, type TravelGrid } from '../../web/sr
 import { classifyPrompt, directionDigit, isAdjacent, isIrreversible } from '../../web/src/play/prompts.ts';
 import { TargetPicker, cursorMoves } from '../../web/src/play/targeting.ts';
 import { approachTarget, FAR_WALK_STEPS, goAction, isKnown, outOfSight, pushPast, rubbleBeside, stepTowards, STOP_MESSAGES, stopMessage, tapAction, TOO_HARD, Travel, travelGrid, type StopContext, type TravelContext } from '../../web/src/play/travel.ts';
-import { FB_DOOR, FB_FLOOR, FB_NO_VISION, FB_NO_WALK, FB_WALL, buildMaterials, walkableFor, type FeatureInfo } from '../../web/src/render/materials.ts';
+import { FB_DOOR, FB_NO_VISION, FB_NO_WALK, FB_WALL, buildMaterials, walkableFor, type FeatureInfo } from '../../web/src/render/materials.ts';
 import { CAVE_MARK, CAVE_SEEN, LAYER_MONSTER, LAYER_TERRAIN, type LevelSnapshot, type MonsterState } from '../../web/src/render/snapshot.ts';
 import { monster, snapshot } from './fixtures.ts';
 
@@ -121,7 +121,7 @@ describe('pathfinding', () => {
 
 const FEATURES = [
   { name: 'nothing', ch: 32, attr: 0, flags: 0 },
-  { name: 'open floor', ch: 46, attr: 1, flags: FB_FLOOR },
+  { name: 'open floor', ch: 46, attr: 1, flags: 0 },
   { name: 'granite wall', ch: 35, attr: 1, flags: FB_WALL | FB_NO_WALK | FB_NO_VISION, dig: 56 },
   { name: 'door', ch: 43, attr: 7, flags: FB_DOOR | FB_NO_WALK | FB_NO_VISION },
   { name: 'permanent wall', ch: 35, attr: 1, flags: FB_WALL | FB_NO_WALK | FB_NO_VISION },
@@ -260,7 +260,7 @@ describe('travel', () => {
     for (const [x, y, ctx] of [[2, 1, {}], [3, 1, weak], [1, 2, weak], [2, 3, weak]] as const) {
       assert.deepEqual(goAction(snap, MATERIALS, { x, y }, ctx), { kind: 'step', cell: { x, y } });
     }
-    assert.equal(goAction(snap, walkableFor(MATERIALS, [5]), { x: 1, y: 1 }, weak).kind, 'step');
+    assert.equal(goAction(snap, walkableFor(MATERIALS, { passes: [5] }), { x: 1, y: 1 }, weak).kind, 'step');
     snap.layer[6] = LAYER_MONSTER;
     assert.equal(goAction(snap, MATERIALS, { x: 1, y: 1 }, weak).kind, 'step');
   });
@@ -396,9 +396,8 @@ describe('travel', () => {
 
   it('walks through a companion in a corridor, pushing past it as tome2 does', () => {
     const snap = level(['..k..'], { x: 0, y: 0 });
-    const friend = [monster({ id: 1, x: 2, y: 0, status: 3, name: 'dog' })];
-    const steady = { confused: false, stunned: false, hallucinating: false, stormbringer: false };
-    const passing = pushPast(snap, MATERIALS, friend, steady);
+    const friend = [monster({ id: 1, x: 2, y: 0, status: 3, name: 'dog', swap: 1 })];
+    const passing = pushPast(snap, friend);
     assert.deepEqual([...passing], [2]);
     assert.equal(travelGrid(snap, MATERIALS, passing).passable(2, 0), true);
     const travel = new Travel({ x: 4, y: 0 }, { ...ctx(snap, friend), passing });
@@ -428,17 +427,37 @@ describe('travel', () => {
     assert.equal(outOfSight(snap, [monster({ id: 1, x: 5, y: 0 })]).size, 0);
   });
 
-  it('does not push past a hostile or neutral creature, nor while unsteady or off the floor', () => {
+  it('pushes past a companion beside the hero only when it can take their place, as the engine judges', () => {
     const snap = level(['..k..'], { x: 0, y: 0 });
-    const steady = { confused: false, stunned: false, hallucinating: false, stormbringer: false };
-    assert.equal(pushPast(snap, MATERIALS, [monster({ id: 1, x: 2, y: 0 })], steady).size, 0);
-    assert.equal(pushPast(snap, MATERIALS, [monster({ id: 1, x: 2, y: 0, status: 0 })], steady).size, 0);
-    const friend = [monster({ id: 1, x: 2, y: 0, status: 4 })];
-    assert.equal(pushPast(snap, MATERIALS, friend, { ...steady, confused: true }).size, 0);
-    assert.equal(pushPast(snap, MATERIALS, friend, { ...steady, stormbringer: true }).size, 0);
-    const doorway = level(['+k...'], { x: 0, y: 0 });
-    assert.equal(pushPast(doorway, MATERIALS, [monster({ id: 1, x: 1, y: 0, status: 4 })], steady).size, 0);
-    assert.equal(pushPast(doorway, MATERIALS, [monster({ id: 1, x: 3, y: 0, status: 4 })], steady).size, 1);
+    assert.equal(pushPast(snap, [monster({ id: 1, x: 2, y: 0, status: 4 })]).size, 0, 'not one the hero cannot push past');
+    assert.equal(pushPast(snap, [monster({ id: 1, x: 2, y: 0, status: 4, swap: 1 })]).size, 1, 'one further off is planned through');
+    const beside = { ...snap, px: 1 };
+    assert.equal(pushPast(beside, [monster({ id: 1, x: 2, y: 0, status: 4, swap: 1 })]).size, 0, 'not one beside that cannot stand where the hero is');
+    assert.equal(pushPast(beside, [monster({ id: 1, x: 2, y: 0, status: 4, swap: 2 })]).size, 1, 'one beside that can');
+  });
+
+  it('walks the terrain as the hero can: over a pit with levitation, round lava unless the way round is long, never into what bars them', () => {
+    const features: FeatureInfo[] = [
+      ...FEATURES,
+      { name: 'dark pit', ch: 35, attr: 1, flags: FB_NO_WALK },
+      { name: 'stream of shallow lava', ch: 46, attr: 1, flags: 0 },
+      { name: 'web', ch: 43, attr: 1, flags: 0 },
+    ];
+    const base = buildMaterials(features);
+    const hero = walkableFor(base, { passes: [6], barred: [8], harms: [7] });
+    assert.ok(hero[6].walkable && hero[6].shortcut && !base[6].walkable);
+    assert.ok(hero[7].walkable && hero[7].hazard && !hero[8].walkable && base[8].walkable);
+    const at = (rows: string[], materials = hero) => {
+      const snap = level(rows, { x: 0, y: 1 });
+      const codes: Record<string, number> = { P: 6, L: 7, W: 8 };
+      rows.forEach((row, y) => [...row].forEach((ch, x) => ch in codes && (snap.feat[y * snap.width + x] = codes[ch])));
+      return findPath(travelGrid(snap, materials), { x: 0, y: 1 }, { x: rows[0].length - 1, y: 1 });
+    };
+    assert.equal(at(['#####', '.PPP.', '#####'])?.length, 4, 'crosses a chasm with levitation');
+    assert.equal(at(['#####', '.PPP.', '#####'], base), null, 'not without it');
+    assert.ok(at(['.....', '.LLL.', '#####'])!.every((p) => p.y === 0 || p.x === 4), 'goes round lava');
+    assert.equal(at(['#####', '.LLL.', '#####'])?.length, 4, 'crosses it with no way round');
+    assert.equal(at(['#####', '.WWW.', '#####']), null, 'never through a web');
   });
 
   it('stops when the engine is no longer waiting for a command', () => {
@@ -742,7 +761,7 @@ describe('actions', () => {
   });
 
   it('finds remembered rubble beside the hero that blocks the way', () => {
-    const features: FeatureInfo[] = Array.from({ length: 50 }, () => ({ name: 'open floor', ch: 46, attr: 1, flags: FB_FLOOR }));
+    const features: FeatureInfo[] = Array.from({ length: 50 }, () => ({ name: 'open floor', ch: 46, attr: 1, flags: 0 }));
     features[49] = { name: 'pile of rubble', ch: 58, attr: 1, flags: FB_NO_WALK | FB_WALL | FB_NO_VISION, dig: 2 };
     features[2] = { name: 'granite wall', ch: 35, attr: 1, flags: FB_NO_WALK | FB_WALL | FB_NO_VISION, dig: 56 };
     const materials = buildMaterials(features);
@@ -750,7 +769,7 @@ describe('actions', () => {
     snap.info.fill(CAVE_MARK);
     snap.feat.set([2, 2, 2, 2, 2, 2, 49, 2, 2, 2, 2, 1, 1, 49, 2, 2, 2, 2, 49, 2, 2, 2, 2, 2, 49]);
     assert.deepEqual(rubbleBeside(snap, materials), ['7', '6', '3']);
-    assert.deepEqual(rubbleBeside(snap, walkableFor(materials, [49])), []);
+    assert.deepEqual(rubbleBeside(snap, walkableFor(materials, { passes: [49] })), []);
     snap.info[13] = 0;
     snap.layer[18] = LAYER_MONSTER;
     assert.deepEqual(rubbleBeside(snap, materials), ['7']);

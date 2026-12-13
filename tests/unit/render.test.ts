@@ -5,7 +5,7 @@ import { cellAppearance, rememberedColour, type AppearanceContext } from '../../
 import { BASE_ATTR_COLOURS, MIN_RECOLOUR, cellHash, desaturate, luminance, mix, separate, separation, toCss } from '../../web/src/render/colour.ts';
 import { drawnEffects } from '../../web/src/render/effects.ts';
 import { computeEmissive, falloff, hasLineOfLight, lightAt, type LightFrame } from '../../web/src/render/lighting.ts';
-import { FB_FLOOR, FB_NO_VISION, FB_NO_WALK, FB_WALL, buildMaterials, classifyFeature, type FeatureInfo } from '../../web/src/render/materials.ts';
+import { FB_NO_VISION, FB_NO_WALK, FB_WALL, buildMaterials, classifyFeature, type FeatureInfo } from '../../web/src/render/materials.ts';
 import {
   CAVE_GLOW,
   CAVE_MARK,
@@ -23,11 +23,11 @@ const feature = (name: string, flags = 0, ch = '.', attr = 1): FeatureInfo => ({
 
 const FEATURES: FeatureInfo[] = [
   feature('nothing'),
-  feature('open floor', FB_FLOOR),
+  feature('open floor', 0),
   feature('granite wall', FB_WALL | FB_NO_VISION | FB_NO_WALK, '#'),
-  feature('pool of deep lava', FB_FLOOR, '.', 12),
-  feature('Building', FB_FLOOR, '7', 8),
-  feature('ice', FB_FLOOR),
+  feature('pool of deep lava', 0, '.', 12),
+  feature('Building', 0, '7', 8),
+  feature('ice', 0),
 ];
 const WALL = 2;
 const LAVA = 3;
@@ -78,7 +78,7 @@ describe('colour helpers', () => {
 describe('materials', () => {
   it('classifies tome2 terrain by name', () => {
     assert.equal(classifyFeature(feature('granite wall', FB_WALL)).solid, true);
-    assert.equal(classifyFeature(feature('open floor', FB_FLOOR)).glyph, '·');
+    assert.equal(classifyFeature(feature('open floor', 0)).glyph, '·');
     assert.equal(classifyFeature(feature('pool of deep water')).glyph, '≈');
     assert.ok(classifyFeature(feature('pool of deep lava')).emit);
     assert.equal(classifyFeature(feature('tree')).glyph, '♣');
@@ -99,7 +99,7 @@ describe('materials', () => {
 
   it('falls back on flags for unknown features', () => {
     assert.equal(classifyFeature(feature('mystery rock', FB_WALL | FB_NO_VISION | FB_NO_WALK)).solid, true);
-    const odd = classifyFeature(feature('strange glyph', FB_FLOOR, '&'));
+    const odd = classifyFeature(feature('strange glyph', 0, '&'));
     assert.equal(odd.solid, false);
     assert.equal(odd.glyph, null);
   });

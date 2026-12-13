@@ -118,6 +118,9 @@ void json_adventure(JsonWriter &w);
 std::vector<object_type const *> *linked_shelf();
 extern int choosing_point;
 void json_genocide(JsonWriter &w);
+void json_terrain(JsonWriter &w);
+bool hero_pushes_past(monster_type const *m_ptr);
+bool takes_hero_place(monster_type const *m_ptr);
 bool point_hint(std::string const &msg);
 
 /* Shared with the other exports (engine/knowledge.cc, engine/homes.cc). */
@@ -232,7 +235,6 @@ constexpr uint8_t NO_EFFECT = 0xff;
 enum FeatureBits : uint32_t {
 	FB_NO_WALK = 1 << 0,
 	FB_NO_VISION = 1 << 1,
-	FB_FLOOR = 1 << 2,
 	FB_WALL = 1 << 3,
 	FB_PERMANENT = 1 << 4,
 	FB_DOOR = 1 << 5,
@@ -1555,7 +1557,6 @@ EMSCRIPTEN_KEEPALIVE char const *web_features_json()
 
 		if (f.flags & FF_NO_WALK) bits |= FB_NO_WALK;
 		if (f.flags & FF_NO_VISION) bits |= FB_NO_VISION;
-		if (f.flags & FF_FLOOR) bits |= FB_FLOOR;
 		if (f.flags & FF_WALL) bits |= FB_WALL;
 		if (f.flags & FF_PERMANENT) bits |= FB_PERMANENT;
 		if (f.flags & FF_DOOR) bits |= FB_DOOR;
@@ -1574,26 +1575,6 @@ EMSCRIPTEN_KEEPALIVE char const *web_features_json()
 
 	w.end_array();
 	return json.c_str();
-}
-
-/*
- * Terrain that tome2 does not let one walk on but the hero can enter now, by
- * feature index (player_can_enter): trees for a tree walker, a flyer or a
- * follower of Yavanna praying with enough piety, and the like. Walls that
- * neither flying nor climbing passes (tome2 counts trees as walls) are left
- * out, so walking through them in a wraith's form shapes no journey.
- */
-static void json_passes(JsonWriter &w)
-{
-	auto const &f_info = game->edit_data.f_info;
-	w.key("passes").begin_array();
-	for (std::size_t i = 0; i < f_info.size() && i < 256; i++)
-	{
-		auto const flags = f_info[i].flags;
-		bool const wall = (flags & FF_WALL) && !(flags & (FF_CAN_FLY | FF_CAN_CLIMB));
-		if ((flags & FF_NO_WALK) && !wall && player_can_enter(static_cast<byte>(i))) w.value(static_cast<int>(i));
-	}
-	w.end_array();
 }
 
 /* One effect in force: its id, the turns it has left (none when it does not count down by turns), then its own fields. */
@@ -1834,7 +1815,7 @@ EMSCRIPTEN_KEEPALIVE char const *web_state_json(int max_messages)
 	w.field("piety", p_ptr->grace);
 	if (race_flags_p(PR_NO_GOD)) w.field("faithless", "race");
 	else if (get_skill(SKILL_ANTIMAGIC) > 0) w.field("faithless", "antimagic");
-	json_passes(w);
+	json_terrain(w);
 	/* The hero's digging skill, with a digger in the tool slot and unless they pass through walls (player_can_enter). */
 	auto const &tool = p_ptr->inventory[INVEN_TOOL];
 	if (tool.k_ptr && (tool.tval == TV_DIGGING) && !p_ptr->wraith_form && !race_flags_p(PR_SEMI_WRAITH)) w.field("dig", p_ptr->skill_dig);
@@ -1879,6 +1860,7 @@ EMSCRIPTEN_KEEPALIVE char const *web_state_json(int max_messages)
 		w.field("target", inView && !p_ptr->image && !(r_ptr->flags & RF_NO_TARGET) ? 1 : 0);
 		w.field("quest", (m_ptr->mflag & MFLAG_QUEST) ? 1 : 0);
 		w.field("level", r_ptr->level);
+		if (hero_pushes_past(m_ptr)) w.field("swap", takes_hero_place(m_ptr) ? 2 : 1);
 		w.end_object();
 	}
 	w.end_array();

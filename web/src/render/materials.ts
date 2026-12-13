@@ -3,7 +3,6 @@ import { BASE_ATTR_COLOURS, scale, type RGB } from './colour.ts';
 /* Feature flag bits exported by engine/snapshot.cc. */
 export const FB_NO_WALK = 1 << 0;
 export const FB_NO_VISION = 1 << 1;
-export const FB_FLOOR = 1 << 2;
 export const FB_WALL = 1 << 3;
 export const FB_DOOR = 1 << 5;
 const FB_ATTR_MULTI = 1 << 6;
@@ -40,14 +39,14 @@ export interface Material {
   walkable: boolean;
   /** A door (open or closed). */
   door: boolean;
-  /** Floor, where the hero can push past a companion (tome2's cave_floor_bold). */
-  floor: boolean;
   /** The digging skill that gets through it at 1% a turn: walls, veins, rubble and trees; none for doors and what tome2 does not tunnel. */
   dig?: number;
   /** A place the player looks for (a shop's door, stairs, a fountain, an altar): its symbol stays readable in the dark and in memory. */
   landmark?: boolean;
-  /** Walkable only by the hero's own ability (trees for a tree walker): travel avoids it unless it saves a long way round, and exploring never uses it. */
+  /** Walkable only by the hero's own ability (trees for a tree walker, a pit for a hero who levitates): travel and exploring avoid it unless it saves a long way round. */
   shortcut?: boolean;
+  /** Hurts the hero standing on it (lava, fire, ice, nether mist; deep water for a laden hero who would drown): travel and exploring avoid it more, unless it saves a long way round. */
+  hazard?: boolean;
 }
 
 const FLOOR_BG: RGB = [0.11, 0.1, 0.09];
@@ -61,7 +60,6 @@ function material(partial: Partial<Material> & Pick<Material, 'bg'>): Material {
     dance: 0,
     emit: null,
     walkable: true,
-    floor: false,
     door: false,
     ...partial,
   };
@@ -152,17 +150,30 @@ export function classifyFeature(f: FeatureInfo): Material {
   const name = f.name.toLowerCase();
   const rule = RULES.find(([pattern]) => pattern.test(name));
   const m = rule ? rule[1](f) : fallback(f);
-  return { ...m, walkable: (f.flags & FB_NO_WALK) === 0, door: (f.flags & FB_DOOR) !== 0, floor: (f.flags & FB_FLOOR) !== 0, ...(f.dig === undefined ? {} : { dig: f.dig }) };
+  return { ...m, walkable: (f.flags & FB_NO_WALK) === 0, door: (f.flags & FB_DOOR) !== 0, ...(f.dig === undefined ? {} : { dig: f.dig }) };
 }
 
 export function buildMaterials(features: readonly FeatureInfo[]): Material[] {
   return features.map(classifyFeature);
 }
 
-/** Materials as the hero walks them: terrain in `passes` (trees for a tree walker, a flyer or Yavanna's praying follower) becomes walkable, as a shortcut. */
-export function walkableFor(materials: readonly Material[], passes: readonly number[] | undefined): readonly Material[] {
-  if (!passes?.length) return materials;
+/** The hero's terrain now, by feature index (engine/movement.cc `json_terrain`). */
+export interface HeroTerrain {
+  /** What tome2 does not let one walk on that the hero can step on (trees for a tree walker, pits and rubble for a flyer). */
+  passes?: readonly number[];
+  /** What one walks on that the hero cannot (a web outside a spider's form). */
+  barred?: readonly number[];
+  /** What hurts the hero standing there. */
+  harms?: readonly number[];
+}
+
+/** Materials as the hero walks them: `passes` becomes walkable, as a shortcut; `barred` is not walkable; `harms` is a hazard. */
+export function walkableFor(materials: readonly Material[], terrain: HeroTerrain | undefined): readonly Material[] {
+  const { passes = [], barred = [], harms = [] } = terrain ?? {};
+  if (!passes.length && !barred.length && !harms.length) return materials;
   const out = materials.slice();
   for (const i of passes) if (out[i] && !out[i].walkable) out[i] = { ...out[i], walkable: true, shortcut: true };
+  for (const i of barred) if (out[i]?.walkable) out[i] = { ...out[i], walkable: false };
+  for (const i of harms) if (out[i]) out[i] = { ...out[i], hazard: true };
   return out;
 }

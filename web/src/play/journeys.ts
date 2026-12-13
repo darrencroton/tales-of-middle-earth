@@ -5,10 +5,8 @@ import type { FeatureInfo, Material } from '../render/materials.ts';
 import type { GameState, LevelSnapshot } from '../render/snapshot.ts';
 import type { TerminalBuffer } from '../terminal.ts';
 import { transitionUnderfoot, type ExploreNext, type ExplorePace } from './actions.ts';
-import { hasEffect } from './effects.ts';
 import { Explore, exploreOutcome, nextStop, WAY_ON, type ExplorePlan } from './explore.ts';
 import type { LevelState } from './heromemory.ts';
-import { INVEN_WIELD } from './items.ts';
 import type { Heading } from './mapmemory.ts';
 import { classifyPrompt, isAdjacent } from './prompts.ts';
 import { TargetPicker } from './targeting.ts';
@@ -23,10 +21,8 @@ interface JourneyDeps {
   map: MapRenderer;
   snapshot(): LevelSnapshot | null;
   state(): GameState | null;
-  /** The terrain as the hero can walk it, for travel (with what their abilities let them enter). */
+  /** The terrain as the hero can walk it now, for travel and exploring (`walkableFor`). */
   materials(): readonly Material[];
-  /** The terrain as the level was built, for exploring, which follows the level's own ways. */
-  mapMaterials(): readonly Material[];
   level(): LevelState;
   heading(): Heading;
   alwaysPickup(): boolean;
@@ -115,43 +111,28 @@ export class Journeys {
     };
   }
 
-  /** The terrain a journey walks: as the hero can for travel, as the level was built for exploring. */
-  private terrain(exploring: boolean): readonly Material[] {
-    return exploring ? this.deps.mapMaterials() : this.deps.materials();
-  }
-
-  private context(exploring: boolean): TravelContext | null {
+  private context(): TravelContext | null {
     const snap = this.deps.snapshot();
     const state = this.deps.state();
     if (!snap || !state?.player) return null;
     const row0 = this.deps.buffer.rowText(0).trim();
-    const materials = this.terrain(exploring);
+    const materials = this.deps.materials();
     return {
       snap,
       materials,
       monsters: state.monsters ?? [],
       hp: state.player.chp,
       gold: state.player.au,
-      passing: this.passing(snap, materials),
+      passing: this.passing(snap),
       prompt: classifyPrompt(row0, this.deps.buffer.cursorY === 0),
     };
   }
 
-  /** Cells of the creatures travel and exploring plan through: those not in sight (`outOfSight`), and companions they swap places with as tome2 lets the hero (`pushPast`). */
-  private passing(snap: LevelSnapshot, materials: readonly Material[]): Set<number> {
-    const state = this.deps.state();
-    const player = state?.player;
-    const monsters = state?.monsters ?? [];
+  /** Cells of the creatures travel and exploring plan through: those not in sight (`outOfSight`), and companions they swap places with (`pushPast`). */
+  private passing(snap: LevelSnapshot): Set<number> {
+    const monsters = this.deps.state()?.monsters ?? [];
     const cells = outOfSight(snap, monsters);
-    if (!player || !monsters.some((m) => m.status > 0)) return cells;
-    const weapon = this.deps.engine.inventory()?.equip.find((slot) => slot.i === INVEN_WIELD)?.name ?? '';
-    const companions = pushPast(snap, materials, monsters, {
-      confused: hasEffect(player, 'confused'),
-      stunned: hasEffect(player, 'stun'),
-      hallucinating: hasEffect(player, 'hallucinating'),
-      stormbringer: /Stormbringer/.test(weapon),
-    });
-    for (const cell of companions) cells.add(cell);
+    for (const cell of pushPast(snap, monsters)) cells.add(cell);
     return cells;
   }
 
@@ -191,7 +172,7 @@ export class Journeys {
     this.timer = 0;
     if (!this.deps.engine.awaitingInput) return;
     const travel = this.travel;
-    const ctx = this.context(travel instanceof Explore);
+    const ctx = this.context();
     if (!travel || !ctx) return;
     if (travel instanceof Explore) this.deps.level().explore.noteSpotted(this.deps.state()?.objects ?? [], ctx.snap);
     const step = travel.step(ctx);
@@ -239,7 +220,7 @@ export class Journeys {
    * otherwise as far as the known way goes towards it.
    */
   travelTo(goal: MapPoint): void {
-    const ctx = this.context(false);
+    const ctx = this.context();
     if (!ctx || this.deps.held()) return;
     this.stop(null, 'new travel');
     this.deps.hideToast();
@@ -257,7 +238,7 @@ export class Journeys {
 
   /** One step to a neighbouring cell (a closed door there is opened, then walked through). */
   stepTo(cell: MapPoint): void {
-    const ctx = this.context(false);
+    const ctx = this.context();
     if (!ctx || this.deps.held()) return;
     this.stop(null, 'step');
     this.deps.hideToast();
@@ -273,7 +254,7 @@ export class Journeys {
    * explored level, goes to the way on, which a further press takes.
    */
   explore(): void {
-    const ctx = this.context(true);
+    const ctx = this.context();
     if (!ctx || this.deps.held()) return;
     this.stop(null, 'explore');
     this.deps.recentreMap();
@@ -342,8 +323,7 @@ export class Journeys {
   }
 
   private exploreNextFrom(snap: LevelSnapshot): ExploreNext {
-    const materials = this.terrain(true);
-    const next = exploreOutcome(snap, materials, this.plan(), this.passing(snap, materials));
+    const next = exploreOutcome(snap, this.deps.materials(), this.plan(), this.passing(snap));
     if (next === 'explored') return 'none';
     if (typeof next === 'string' || next.kind !== 'exit') return 'explore';
     return next.x === snap.px && next.y === snap.py ? 'here' : (next.heading ?? 'down');
@@ -354,8 +334,7 @@ export class Journeys {
     const snap = this.deps.snapshot();
     if (!snap) return null;
     const plan = this.plan();
-    const materials = this.terrain(true);
-    const stop = nextStop(snap, materials, plan, this.passing(snap, materials));
+    const stop = nextStop(snap, this.deps.materials(), plan, this.passing(snap));
     return { kind: stop?.kind ?? 'none', x: stop?.x ?? -1, y: stop?.y ?? -1, heading: plan.heading ?? 'down' };
   }
 }

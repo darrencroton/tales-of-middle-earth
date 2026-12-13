@@ -1,6 +1,6 @@
 import type { Material } from '../render/materials.ts';
 import { isKnownCell, LAYER_MASK, LAYER_MONSTER, LAYER_OBJECT, type LevelSnapshot, type ObjectState } from '../render/snapshot.ts';
-import { floodFill, gridDistance, type Point } from './pathfinding.ts';
+import { gridDistance, stepCosts, type Point, type Reach } from './pathfinding.ts';
 import { hostilesInSight, Travel, travelGrid, Watch, type Passing, type TravelContext, type TravelStep } from './travel.ts';
 
 const MAX_TARGETS = 500;
@@ -63,9 +63,9 @@ function isFrontier(snap: LevelSnapshot, materials: readonly Material[], i: numb
   return false;
 }
 
-/** Steps from `start` to every cell a known way reaches (-1 elsewhere). */
-function reach(snap: LevelSnapshot, materials: readonly Material[], start: Point, passing: Passing): Int32Array {
-  return floodFill(travelGrid(snap, materials, passing), start);
+/** What reaching every cell a known way reaches costs from `start`, as travel costs it (`travelGrid`: a shortcut or a hazard counts as a long way), and the steps the cheapest way takes. */
+function reach(snap: LevelSnapshot, materials: readonly Material[], start: Point, passing: Passing): Reach {
+  return stepCosts(travelGrid(snap, materials, passing), start);
 }
 
 function stopAt(snap: LevelSnapshot, cell: number, kind: StopKind, mark = cell): ExploreStop {
@@ -75,9 +75,11 @@ function stopAt(snap: LevelSnapshot, cell: number, kind: StopKind, mark = cell):
 
 /**
  * Where exploring goes next. First the edges of unexplored space (and items
- * to collect), filling the map outwards from the anchor: a place scores its
- * steps from the hero plus `ANCHOR_WEIGHT` times its steps from the anchor
- * (counting at most `ANCHOR_REACH`), so the rooms and side passages near
+ * to collect), filling the map outwards from the anchor: a place scores what
+ * reaching it from the hero costs (its steps, a shortcut or a hazard counting
+ * as a long way) plus `ANCHOR_WEIGHT` times what reaching it from the anchor
+ * costs, counting no more than `ANCHOR_REACH` steps of it (so a level made of
+ * a hazard fills outwards alike), so the rooms and side passages near
  * where exploring began are seen before the far end of a corridor. Once
  * none are left, the nearest way on (which may be where the hero stands),
  * or the nearest way back on a level with no known way on.
@@ -86,29 +88,34 @@ function stopAt(snap: LevelSnapshot, cell: number, kind: StopKind, mark = cell):
  */
 export function nextStop(snap: LevelSnapshot, materials: readonly Material[], plan: ExplorePlan, passing: Passing = new Set()): ExploreStop | null {
   const start = snap.py * snap.width + snap.px;
-  const depth = reach(snap, materials, { x: snap.px, y: snap.py }, passing);
+  const fromHero = reach(snap, materials, { x: snap.px, y: snap.py }, passing);
+  const depth = fromHero.cost;
   const anchor = plan.anchor ?? null;
-  const fromAnchor = !anchor || anchor.y * snap.width + anchor.x === start ? depth : reach(snap, materials, anchor, passing);
-  const anchorGap = fromAnchor[start];
+  const fromAnchor = !anchor || anchor.y * snap.width + anchor.x === start ? fromHero : reach(snap, materials, anchor, passing);
+  const gap = { cost: fromAnchor.cost[start], steps: fromAnchor.steps[start] };
 
   let best = -1;
   let bestKind: StopKind = 'frontier';
   let bestScore = Infinity;
-  let bestAway = 0;
+  let bestFar = false;
   for (let i = 0; i < depth.length; i++) {
     if (depth[i] <= 0 || plan.skip.has(i) || plan.avoid?.has(i)) continue;
     const item = hasItem(snap, i) && !!plan.collect?.(i);
     if (!item && !isFrontier(snap, materials, i)) continue;
-    const away = anchorGap < 0 ? 0 : Math.min(ANCHOR_REACH, fromAnchor[i] >= 0 ? fromAnchor[i] : depth[i] + anchorGap);
+    const linked = fromAnchor.cost[i] >= 0;
+    const steps = gap.steps < 0 ? 0 : linked ? fromAnchor.steps[i] : fromHero.steps[i] + gap.steps;
+    const cost = gap.steps < 0 ? 0 : linked ? fromAnchor.cost[i] : depth[i] + gap.cost;
+    const far = steps >= ANCHOR_REACH;
+    const away = far ? (cost * ANCHOR_REACH) / steps : cost;
     const score = depth[i] + ANCHOR_WEIGHT * away - (item ? ITEM_GREED : 0);
     if (score < bestScore || (score === bestScore && depth[i] < depth[best])) {
       best = i;
       bestKind = item ? 'item' : 'frontier';
       bestScore = score;
-      bestAway = away;
+      bestFar = far;
     }
   }
-  if (best >= 0) return { ...stopAt(snap, best, bestKind), far: bestAway >= ANCHOR_REACH };
+  if (best >= 0) return { ...stopAt(snap, best, bestKind), far: bestFar };
 
   const nearest = (isExit: (i: number) => boolean) => {
     let exit = -1;

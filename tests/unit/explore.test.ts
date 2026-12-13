@@ -13,17 +13,22 @@ const FLOOR = 1;
 const WALL = 2;
 const TREE = 3;
 const DOOR = 4;
+const PIT = 5;
+const LAVA = 6;
 const materials = [
   undefined,
   { walkable: true, door: false },
   { walkable: false, door: false },
   { walkable: true, door: false, blocksLight: true },
   { walkable: false, door: true, blocksLight: true },
+  { walkable: true, door: false, shortcut: true },
+  { walkable: true, door: false, hazard: true },
 ] as unknown as Material[];
 
 /**
  * '.' known floor, '#' known wall, '?' unknown, ',' unknown floor, '$' known floor with an item,
- * '@' player, 'T' known walkable thicket, '+' known closed door, '>' '<' 'F' known floor tiles named by the test.
+ * '@' player, 'T' known walkable thicket, '+' known closed door, 'P' a pit the hero can cross, 'L' lava that hurts them,
+ * '>' '<' 'F' known floor tiles named by the test.
  */
 function level(rows: string[]): LevelSnapshot {
   const height = rows.length;
@@ -37,7 +42,7 @@ function level(rows: string[]): LevelSnapshot {
     [...row].forEach((ch, x) => {
       const i = y * width + x;
       if (ch === '?') return;
-      feat[i] = ch === '#' ? WALL : ch === 'T' ? TREE : ch === '+' ? DOOR : FLOOR;
+      feat[i] = ch === '#' ? WALL : ch === 'T' ? TREE : ch === '+' ? DOOR : ch === 'P' ? PIT : ch === 'L' ? LAVA : FLOOR;
       if (ch === ',') return;
       info[i] = CAVE_MARK;
       layer[i] = ch === '$' ? LAYER_OBJECT : LAYER_TERRAIN;
@@ -73,6 +78,19 @@ describe('explore target', () => {
     assert.deepEqual(frontier(snap, { collect: (i) => i === 1 * 7 + 4 }), { x: 5, y: 1, kind: 'frontier' });
     assert.deepEqual(frontier(snap, { collect: () => true }), { x: 3, y: 1, kind: 'item' });
     assert.deepEqual(frontier(snap, { collect: () => true, skip: new Set([1 * 7 + 3]) }), { x: 5, y: 1, kind: 'frontier' });
+  });
+
+  it('crosses terrain only the hero can, from it too, but prefers what ordinary ground reaches', () => {
+    assert.deepEqual(frontier(level(['######', '#@PP?#', '######'])), { x: 3, y: 1, kind: 'frontier' });
+    assert.deepEqual(frontier(level(['#######', '#P@PP?#', '#######'])), { x: 4, y: 1, kind: 'frontier' });
+    assert.deepEqual(frontier(level(['#########', '#?P@...?#', '#########'])), { x: 6, y: 1, kind: 'frontier' });
+    assert.deepEqual(frontier(level(['#########', '#?L@...?#', '#########'])), { x: 6, y: 1, kind: 'frontier' });
+  });
+
+  it('measures how far the anchor reaches in steps, so a level made of a hazard still fills outwards from it', () => {
+    const lava = level(['########', '#@LLLLL?', '########']);
+    const stop = nextStop(lava, materials, { skip: new Set(), isExit: () => false, anchor: { x: 1, y: 1 } });
+    assert.equal(stop?.far, false);
   });
 
   it('reports nothing when everything reachable is known', () => {
@@ -123,7 +141,7 @@ describe('explore', () => {
   });
 
   it('goes elsewhere when a door on the way stays shut', () => {
-    const snap = level(['#?...@+.?#']);
+    const snap = level(['#?.....@+.?#']);
     const explore = new Explore(plan(-1));
     const ctx = { snap: { ...snap, atCommand: true, icky: false, floorObjects: 0 }, materials, monsters: [], hp: 10 };
     const open = explore.step(ctx);
