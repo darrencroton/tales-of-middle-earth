@@ -304,9 +304,13 @@ test('travel walks through a companion, pushing past it; someone neutral is talk
     await sendText(page, `\\;${step}`);
     await waitAtCommand(page);
   }
+  /* tome2 summons only onto open ground beside the hero, trying ten random places: over a chasm, summon until one comes. */
   const companion = async (name: string) => {
-    await summonBeside(page, name === 'Crow' ? CROW : JACKAL, true);
-    return page.evaluate((name) => window.__tome!.engine.gameState()!.monsters!.find((m) => m.name === name && m.status > 0)!, name);
+    const found = () => page.evaluate((name) => window.__tome!.engine.gameState()!.monsters!.find((m) => m.name === name && m.status > 0), name);
+    for (let attempt = 0; attempt < 8 && !(await found()); attempt++) await summonBeside(page, name === 'Crow' ? CROW : JACKAL, true);
+    const creature = await found();
+    expect(creature, `no ${name} could be summoned`).toBeTruthy();
+    return creature!;
   };
   const lastWords = () => page.evaluate(() => window.__tome!.engine.gameState(3)!.messages!.map((m) => m.text).join(' '));
   await page.evaluate(({ x, y }) => window.__tome!.tapCell(x, y), chasm[0]);
