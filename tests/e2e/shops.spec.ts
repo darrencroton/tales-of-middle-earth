@@ -1,10 +1,12 @@
 import type { Page } from '@playwright/test';
 import { createCharacter, equipSuggested, expect, findFeature, jumpToLevel, sendText, summonBeside, test, waitAtCommand, waitForEngine, waitForScreen, wizardCommand, wizardGive } from './helpers.ts';
 
-/* k_info's Ring of Levitation, r_info's Crow (it flies) and f_info's dark pit. */
+/* k_info's Ring of Levitation, r_info's Jackal and Crow (it flies), f_info's dark pit and shallow lava. */
 const RING_OF_LEVITATION = 142;
+const JACKAL = 35;
 const CROW = 61;
 const DARK_PIT = 87;
+const SHALLOW_LAVA = 86;
 
 /** The door of a town building, by the glyph and colour tome2 draws it with (st_info.txt). */
 async function door(page: Page, glyph: string, colour: number): Promise<{ x: number; y: number }> {
@@ -303,7 +305,7 @@ test('travel walks through a companion, pushing past it; someone neutral is talk
     await waitAtCommand(page);
   }
   const companion = async (name: string) => {
-    await summonBeside(page, name === 'Crow' ? CROW : 35, true);
+    await summonBeside(page, name === 'Crow' ? CROW : JACKAL, true);
     return page.evaluate((name) => window.__tome!.engine.gameState()!.monsters!.find((m) => m.name === name && m.status > 0)!, name);
   };
   const lastWords = () => page.evaluate(() => window.__tome!.engine.gameState(3)!.messages!.map((m) => m.text).join(' '));
@@ -321,6 +323,15 @@ test('travel walks through a companion, pushing past it; someone neutral is talk
   await page.evaluate(({ x, y }) => window.__tome!.tapCell(x, y), crow);
   await expect.poll(here).toEqual({ x: crow.x, y: crow.y });
   expect(await lastWords()).toMatch(/You push past your Crow/);
+  await wizardCommand(page, 'z');
+  /* tome2 would push a companion into lava from it: one that cannot stand there stays in the way. */
+  await wizardCommand(page, 'F', SHALLOW_LAVA);
+  const stoic = await companion('Jackal');
+  expect(stoic.swap).toBe(1);
+  const lava = await here();
+  await page.evaluate(({ x, y }) => window.__tome!.tapCell(x, y), stoic);
+  await expect.poll(lastWords).toMatch(/in your way/);
+  expect(await here()).toEqual(lava);
   await wizardCommand(page, 'z');
 
   /* Someone neutral beside the hero is talked to: from the changing button, a tap on them, or their card, which also offers Give. */

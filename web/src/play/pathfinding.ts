@@ -133,39 +133,65 @@ export function findPath(grid: TravelGrid, start: Point, goal: Point, maxExpande
   return path.reverse();
 }
 
+/** What it costs to reach each cell, and the steps the cheapest way takes (-1 where none reaches). */
+export interface Reach {
+  cost: Float64Array;
+  steps: Int32Array;
+}
+
 /**
- * What it costs to reach every cell from `start` through passable ones
- * (-1 where none reaches): a step each, diagonal or not, plus each cell's
- * `penalty`. On plain ground, the steps a breadth-first fill counts.
+ * What it costs to reach every cell from `start` through passable ones: a
+ * step each, diagonal or not, plus each cell's `penalty` (in half steps); on
+ * plain ground, the steps a breadth-first fill counts. A bucket queue over
+ * half steps, each cell's cost to enter worked out once.
  */
-export function stepCosts(grid: TravelGrid, start: Point): Float64Array {
+export function stepCosts(grid: TravelGrid, start: Point): Reach {
   const { width, height } = grid;
-  const cost = new Float64Array(width * height).fill(-1);
-  const done = new Uint8Array(width * height);
-  const open = new Heap();
+  const n = width * height;
+  const enter = new Int32Array(n);
+  let most = 2;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (!grid.passable(x, y)) continue;
+      const half = Math.max(2, Math.round(2 * (1 + (grid.penalty?.(x, y) ?? 0))));
+      enter[y * width + x] = half;
+      if (half > most) most = half;
+    }
+  }
+  const halves = new Int32Array(n).fill(-1);
+  const steps = new Int32Array(n).fill(-1);
+  const ring: number[][] = Array.from({ length: most + 1 }, () => []);
   const first = start.y * width + start.x;
-  cost[first] = 0;
-  open.push(first, 0);
-  while (open.size > 0) {
-    const i = open.pop();
-    if (done[i]) continue;
-    done[i] = 1;
-    const x = i % width;
-    const y = (i - x) / width;
-    for (let ny = y - 1; ny <= y + 1; ny++) {
-      for (let nx = x - 1; nx <= x + 1; nx++) {
-        if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
-        const next = ny * width + nx;
-        if (done[next] || !grid.passable(nx, ny)) continue;
-        const candidate = cost[i] + 1 + (grid.penalty?.(nx, ny) ?? 0);
-        if (cost[next] < 0 || candidate < cost[next]) {
-          cost[next] = candidate;
-          open.push(next, candidate);
+  halves[first] = 0;
+  steps[first] = 0;
+  ring[0].push(first);
+  let pending = 1;
+  for (let c = 0; pending > 0; c++) {
+    const bucket = ring[c % ring.length];
+    while (bucket.length > 0) {
+      const i = bucket.pop()!;
+      pending--;
+      if (halves[i] !== c) continue;
+      const x = i % width;
+      const y = (i - x) / width;
+      for (let ny = y - 1; ny <= y + 1; ny++) {
+        for (let nx = x - 1; nx <= x + 1; nx++) {
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+          const next = ny * width + nx;
+          if (!enter[next]) continue;
+          const candidate = c + enter[next];
+          if (halves[next] >= 0 && halves[next] <= candidate) continue;
+          halves[next] = candidate;
+          steps[next] = steps[i] + 1;
+          ring[candidate % ring.length].push(next);
+          pending++;
         }
       }
     }
   }
-  return cost;
+  const cost = new Float64Array(n);
+  for (let i = 0; i < n; i++) cost[i] = halves[i] < 0 ? -1 : halves[i] / 2;
+  return { cost, steps };
 }
 
 /**

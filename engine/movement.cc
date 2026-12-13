@@ -12,13 +12,15 @@
  * unless the hero is immune to its element, and deep water, where a laden
  * hero without levitation or a way to breathe drowns (process_world).
  *
- * Pushing past: tome2 swaps places with a companion only from floor, or
- * when the companion passes walls (move_player's "You push past"), so a
- * hero flying over a pit, or in the trees, was held there by a companion
- * beside them that could have taken their place. The wrap of move_player
- * lets the companion take it wherever it can stand by its own way of moving
- * (process_monster's: flying over pits, trees and rubble, a spider in a
- * web, a ghost in a wall), on tome2's other conditions; nowhere it cannot.
+ * Pushing past: tome2 swaps places with a companion (move_player's "You
+ * push past") when the hero's grid is floor or the companion passes walls,
+ * and puts the hero on the companion's grid with no more than
+ * player_can_enter. The wrap of move_player swaps instead wherever the
+ * companion can stand by its own way of moving (process_monster's: floor,
+ * flying over pits, trees and rubble, a spider in a web, a ghost in a wall,
+ * and monster_can_cross_terrain's water and lava) and the hero can step,
+ * on tome2's other conditions, and nowhere else: a jackal is not pushed
+ * into lava, nor a hero without levitation onto a pit.
  *
  * Copyright (c) 1997 Ben Harrison, and others
  *
@@ -132,18 +134,22 @@ static bool creature_can_stand(monster_type const *m_ptr, int y, int x)
 	       ((flags & FF_WEB) && (r_ptr->flags & RF_SPIDER));
 }
 
-/* The hero pushes past the creature when stepping into it from where it can take their place: tome2's conditions but the place. */
+/* The hero pushes past the creature when stepping into it from where it can take their place: tome2's conditions but the place, and those under which a step goes where it is meant to. */
 bool hero_pushes_past(monster_type const *m_ptr)
 {
-	return (is_friend(m_ptr) > 0) && m_ptr->ml && !p_ptr->confused && !p_ptr->image && !p_ptr->stun &&
+	auto const body = game->edit_data.r_info[p_ptr->body_monster].flags;
+	bool const steady = p_ptr->disembodied || !(body & (RF_RAND_25 | RF_RAND_50));
+	return (is_friend(m_ptr) > 0) && m_ptr->ml && steady && !p_ptr->confused && !p_ptr->image && !p_ptr->stun &&
+	       !p_ptr->tim_roots && !p_ptr->wild_mode &&
 	       (p_ptr->inventory[INVEN_WIELD].artifact_name != "'Stormbringer'");
 }
 
-/* The creature can take the hero's place now: tome2's own rule (floor, or a wall passer), or by its own way of moving. */
+/* The creature can take the hero's place now: where it can stand, or as a wall passer where it can cross the terrain. */
 bool takes_hero_place(monster_type const *m_ptr)
 {
-	return cave_floor_bold(p_ptr->py, p_ptr->px) || (m_ptr->race()->flags & RF_PASS_WALL) ||
-	       creature_can_stand(m_ptr, p_ptr->py, p_ptr->px);
+	auto const feat = cave[p_ptr->py][p_ptr->px].feat;
+	return creature_can_stand(m_ptr, p_ptr->py, p_ptr->px) ||
+	       ((m_ptr->race()->flags & RF_PASS_WALL) && monster_can_cross_terrain(feat, m_ptr->race()));
 }
 
 extern "C" {
@@ -156,18 +162,30 @@ void __wrap__Z11move_playerii(int dir, int do_pickup)
 	auto const ox = p_ptr->px;
 	auto const y = oy + ddy[dir];
 	auto const x = ox + ddx[dir];
-	auto const body = game->edit_data.r_info[p_ptr->body_monster].flags;
-	bool const steady = p_ptr->disembodied || !(body & (RF_RAND_25 | RF_RAND_50));
 	auto const m_idx = in_bounds(y, x) ? cave[y][x].m_idx : 0;
 	monster_type *m_ptr = &m_list[m_idx];
-
-	/* Only where tome2 would refuse: the hero off floor, a companion that passes no walls. */
-	bool const swap = m_idx && steady && !p_ptr->wild_mode && !p_ptr->tim_roots && hero_pushes_past(m_ptr) &&
-	                  !cave_floor_bold(oy, ox) && !(m_ptr->race()->flags & RF_PASS_WALL) &&
-	                  creature_can_stand(m_ptr, oy, ox) && hero_can_step(cave[y][x].feat);
-	if (!swap)
+	if (!m_idx || !hero_pushes_past(m_ptr))
 	{
 		__real__Z11move_playerii(dir, do_pickup);
+		return;
+	}
+
+	bool const swaps = takes_hero_place(m_ptr) && hero_can_step(cave[y][x].feat);
+	bool const tome2_swaps = (cave_floor_bold(oy, ox) || (m_ptr->race()->flags & RF_PASS_WALL)) && player_can_enter(cave[y][x].feat);
+	if (swaps == tome2_swaps)
+	{
+		__real__Z11move_playerii(dir, do_pickup);
+		return;
+	}
+
+	char m_name[80];
+	monster_desc(m_name, m_ptr, 0);
+	if (!swaps)
+	{
+		/* tome2 would swap onto ground one of them cannot stand on. */
+		msg_format("%^s is in your way!", m_name);
+		energy_use = 0;
+		disturb();
 		return;
 	}
 
@@ -179,10 +197,10 @@ void __wrap__Z11move_playerii(int dir, int do_pickup)
 
 	__real__Z11move_playerii(dir, do_pickup);
 
-	if ((p_ptr->py == y) && (p_ptr->px == x))
+	bool const moved = (p_ptr->py != oy) || (p_ptr->px != ox);
+	if (!m_ptr->r_idx) return;
+	if (moved)
 	{
-		char m_name[80];
-		monster_desc(m_name, m_ptr, 0);
 		msg_format("You push past %s.", m_name);
 		monster_race_track(m_ptr->r_idx, m_ptr->ego);
 		health_track(m_idx);
@@ -190,7 +208,7 @@ void __wrap__Z11move_playerii(int dir, int do_pickup)
 	}
 	else if ((cave[oy][ox].m_idx == m_idx) && !cave[y][x].m_idx)
 	{
-		/* The step did not happen (a quest forbade it, the hero left the area): the companion goes back. */
+		/* The step did not happen (a quest forbade it): the companion goes back. */
 		m_ptr->fy = y;
 		m_ptr->fx = x;
 		cave[y][x].m_idx = m_idx;

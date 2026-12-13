@@ -87,6 +87,12 @@ describe('explore target', () => {
     assert.deepEqual(frontier(level(['#########', '#?L@...?#', '#########'])), { x: 6, y: 1, kind: 'frontier' });
   });
 
+  it('measures how far the anchor reaches in steps, so a level made of a hazard still fills outwards from it', () => {
+    const lava = level(['########', '#@LLLLL?', '########']);
+    const stop = nextStop(lava, materials, { skip: new Set(), isExit: () => false, anchor: { x: 1, y: 1 } });
+    assert.equal(stop?.far, false);
+  });
+
   it('reports nothing when everything reachable is known', () => {
     const snap = level(['#####', '#@..#', '#####']);
     assert.equal(frontier(snap), null);
