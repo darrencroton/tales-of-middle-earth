@@ -20,9 +20,10 @@
  * flying over pits, trees and rubble, a spider in a web, a ghost in a wall,
  * and monster_can_cross_terrain's water and lava) and the hero can step,
  * on tome2's other conditions. A companion that cannot stand where the
- * hero is steps aside instead, onto an empty grid beside it where it can,
- * so a hero levitating over a pit among companions that cannot fly is not
- * shut in by them; with nowhere to go it stays in the way. A jackal is
+ * hero is steps aside instead, onto an empty grid beside it where it can
+ * and would walk, so a hero levitating over a pit among companions that
+ * cannot fly is not shut in by them; with nowhere to go, or where the hero
+ * cannot step (tome2 would attack it), it stays in the way. A jackal is
  * never pushed into lava, nor a hero without levitation onto a pit.
  *
  * Copyright (c) 1997 Ben Harrison, and others
@@ -155,14 +156,17 @@ static bool takes_hero_place(monster_type const *m_ptr)
 	       ((m_ptr->race()->flags & RF_PASS_WALL) && monster_can_cross_terrain(feat, m_ptr->race()));
 }
 
-/* An empty grid beside the creature, not the hero's, where it can stand: where it steps aside to. */
+/* An empty grid beside the creature, not the hero's, where it can stand and would walk (no glyph or rune): where it steps aside to. */
 static bool room_aside(monster_type const *m_ptr, int &ay, int &ax)
 {
+	if (m_ptr->race()->flags & RF_NEVER_MOVE) return false;
 	for (int i = 0; i < 8; i++)
 	{
 		int const y = m_ptr->fy + ddy_ddd[i];
 		int const x = m_ptr->fx + ddx_ddd[i];
-		if (!in_bounds(y, x) || ((y == p_ptr->py) && (x == p_ptr->px)) || cave[y][x].m_idx) continue;
+		if (!in_bounds(y, x) || ((y == p_ptr->py) && (x == p_ptr->px))) continue;
+		auto const &c = cave[y][x];
+		if (c.m_idx || c.inscription || (c.feat == FEAT_GLYPH) || (c.feat == FEAT_MINOR_GLYPH)) continue;
 		if (!creature_can_stand(m_ptr, y, x)) continue;
 		ay = y;
 		ax = x;
@@ -202,7 +206,7 @@ void __wrap__Z11move_playerii(int dir, int do_pickup)
 	int ny = oy;
 	int nx = ox;
 	bool const aside = steps && !swaps && room_aside(m_ptr, ny, nx);
-	if ((swaps == tome2_swaps) && !aside)
+	if (swaps && tome2_swaps)
 	{
 		__real__Z11move_playerii(dir, do_pickup);
 		return;
@@ -212,7 +216,7 @@ void __wrap__Z11move_playerii(int dir, int do_pickup)
 	monster_desc(m_name, m_ptr, 0);
 	if (!swaps && !aside)
 	{
-		/* tome2 would swap onto ground one of them cannot stand on. */
+		/* Where tome2 would swap onto ground one of them cannot stand on, or attack a companion the hero cannot step to. */
 		msg_format("%^s is in your way!", m_name);
 		energy_use = 0;
 		disturb();
