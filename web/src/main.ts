@@ -149,14 +149,14 @@ let basePanel = { row: -1, col: -1 };
 let materialsLoaded = false;
 let features: FeatureInfo[] = [];
 let materials: Material[] = [];
-/* The materials as the hero walks them, kept while the terrain they can enter stays the same. */
-let walking: { base: readonly Material[]; passes: string; materials: readonly Material[] } | null = null;
+/* The materials as the hero walks them, kept while the hero's terrain stays the same. */
+let walking: { base: readonly Material[]; key: string; materials: readonly Material[] } | null = null;
 
-/** The terrain as the hero can walk it now, for travel and exploring (trees for a tree walker, a flyer or Yavanna's praying follower). */
+/** The terrain as the hero can walk it now, for travel and exploring (trees for a tree walker, pits for a hero who levitates, lava that burns them). */
 function heroMaterials(): readonly Material[] {
-  const passes = game.lastState?.player?.passes;
-  const key = passes?.join(',') ?? '';
-  if (walking?.base !== materials || walking.passes !== key) walking = { base: materials, passes: key, materials: walkableFor(materials, passes) };
+  const player = game.lastState?.player;
+  const key = [player?.passes, player?.barred, player?.harms].map((list) => list?.join(',') ?? '').join('|');
+  if (walking?.base !== materials || walking.key !== key) walking = { base: materials, key, materials: walkableFor(materials, player) };
   return walking.materials;
 }
 
@@ -1947,7 +1947,6 @@ const journeys = new Journeys({
   snapshot: () => game.lastSnap,
   state: () => game.lastState,
   materials: heroMaterials,
-  mapMaterials: () => materials,
   level: () => memory.level,
   heading: () => memory.heading,
   alwaysPickup,

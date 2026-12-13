@@ -178,8 +178,12 @@ export interface PlayerState {
   piety?: number;
   /** Why the hero cannot follow a god: a race that worships none, or any Antimagic skill. */
   faithless?: 'race' | 'antimagic';
-  /** Terrain tome2 does not let one walk on that the hero can enter now (trees for a tree walker), by feature index. */
+  /** Terrain tome2 does not let one walk on that the hero can step on now (trees for a tree walker, pits and rubble for a flyer), by feature index. */
   passes?: number[];
+  /** Terrain one walks on that the hero cannot now (a web outside a spider's form), by feature index. */
+  barred?: number[];
+  /** Terrain that hurts the hero standing on it now (lava unless immune to fire; deep water for a laden hero who would drown), by feature index. */
+  harms?: number[];
   /** The hero's digging skill (tome2's skill_dig), with a shovel or pick in the tool slot and unless they pass through walls. */
   dig?: number;
   /** Runes (tome2's inscriptions) the hero has learnt to engrave. */
@@ -363,6 +367,8 @@ export interface MonsterState {
   level?: number;
   /** 1 for a creature a quest is after (a random quest's foes, a quest's own monsters). */
   quest?: number;
+  /** The hero pushes past it, swapping places: 1 when stepping into it from where it can stand, 2 also from where the hero stands now (engine/movement.cc). */
+  swap?: number;
 }
 
 /** tome2 monster status: below 0 attacks the player, 0 is neutral, above 0 fights for the player. */

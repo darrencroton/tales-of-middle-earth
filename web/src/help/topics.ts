@@ -178,10 +178,11 @@ export const HELP: readonly HelpGroup[] = [
         title: 'Explore and travel',
         icon: '⇢',
         summary: 'Let your hero walk, and stop when it matters.',
-        keywords: 'auto explore automatic travel walk stop speed pace relaxed gold spotted companion pet push past swap',
+        keywords: 'auto explore automatic travel walk stop speed pace relaxed gold spotted companion pet push past swap fly flying levitation pit chasm trees lava hazard',
         body: [
           '*Explore* walks to the places you have not seen yet, filling in the map around where you started before heading further out. It picks up gold on the way, and tells you about any items it passes.',
-          'It stops when a creature comes into sight, when you are hurt or robbed, when your light goes out or it is too dark to see, and when a creature blocks the only way. A creature already in view will not stop it again. Your companions do not block it: you push past them, swapping places, unless you are confused, stunned or seeing things.',
+          'It stops when a creature comes into sight, when you are hurt or robbed, when your light goes out or it is too dark to see, and when a creature blocks the only way. A creature already in view will not stop it again. Your companions do not block it: you push past them, swapping places, unless you are confused, stunned or seeing things, or they cannot stand where you are (only a flying companion can take your place over a pit).',
+          'Both go where you can: over pits while you levitate, through trees for a tree walker or a flyer. They keep to ordinary ground, and round lava, fire, ice and other ground that would hurt you, unless that saves a long way round.',
           'Once a dungeon level is explored, Explore goes straight to the way on: down while you are heading down, up once you have turned back.',
           'On the land, Explore walks towns and quest places only: the wilds are yours to wander. It walks the world map from level 20, when you are ready for what roams there.',
           '*Speed* switches between a normal and a relaxed pace while you explore, without stopping. Settings → Exploring sets the pace for good.',

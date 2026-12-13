@@ -94,7 +94,7 @@ add_subdirectory(${TOME2_DIR}/src ${CMAKE_BINARY_DIR}/tome2 EXCLUDE_FROM_ALL)
 #
 # Web frontend
 #
-add_executable(tome engine/main-web.cc engine/snapshot.cc engine/memory.cc engine/runoptions.cc engine/adventure.cc engine/knowledge.cc engine/properties.cc engine/homes.cc engine/choosing.cc engine/hazards.cc)
+add_executable(tome engine/main-web.cc engine/snapshot.cc engine/memory.cc engine/runoptions.cc engine/adventure.cc engine/knowledge.cc engine/properties.cc engine/homes.cc engine/choosing.cc engine/hazards.cc engine/movement.cc)
 target_include_directories(tome PRIVATE ${TOME2_DIR}/src ${TOME2_DIR}/src/include)
 target_link_libraries(tome PRIVATE game_main game squelch ${LIBS})
 
@@ -135,6 +135,7 @@ set(TOME_LINK_FLAGS
 	-Wl,--wrap=_Z13convey_recallv
 	-Wl,--wrap=_Z14tempo_magelockv
 	-Wl,--wrap=_Z7projectiiiiiii
+	-Wl,--wrap=_Z11move_playerii
 	-Wl,--wrap=_ZN8Messages3addERKNSt3__212basic_stringIcNS0_11char_traitsIcEENS0_9allocatorIcEEEEh
 	"SHELL:--preload-file ${TOME_LIB_DIR}@/lib"
 	"SHELL:--exclude-file ${TOME_LIB_DIR}/xtra/font"

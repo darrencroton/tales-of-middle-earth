@@ -4,7 +4,6 @@ import {
   isKnownCell,
   LAYER_MASK,
   LAYER_MONSTER,
-  isAlly,
   isHostile,
   isNeutral,
   type LevelSnapshot,
@@ -132,10 +131,18 @@ export type Passing = ReadonlySet<number> | 'all';
 
 const NOBODY: ReadonlySet<number> = new Set();
 
-/* Extra steps a cell walkable only by the hero's ability (a tree for a tree walker) costs travel, so a known path is taken unless the shortcut saves a long way round. */
+/*
+ * Extra steps a cell costs travel and exploring, so ordinary ground is taken
+ * unless crossing it saves a long way round: one walkable only by the hero's
+ * ability (a tree for a tree walker, a pit for a hero who levitates), and,
+ * more, one that hurts them (lava, ice, deep water for a laden hero).
+ */
 const SHORTCUT_COST = 4;
+const HAZARD_COST = 10;
+const CLOSED_DOOR_COST = 2;
+const UNKNOWN_COST = 0.5;
 
-/** Walkable cells the player knows of; creatures in view block, but for those `passing` lets through. */
+/** Walkable cells the player knows of, each with what it costs to cross; creatures in view block, but for those `passing` lets through. */
 export function travelGrid(snap: LevelSnapshot, materials: readonly Material[], passing: Passing = NOBODY): TravelGrid {
   return {
     width: snap.width,
@@ -149,9 +156,10 @@ export function travelGrid(snap: LevelSnapshot, materials: readonly Material[], 
     },
     penalty(x, y) {
       const i = y * snap.width + x;
-      if (!isKnownCell(snap.info, i)) return 0.5;
+      if (!isKnownCell(snap.info, i)) return UNKNOWN_COST;
       const m = materials[snap.feat[i]];
-      return m?.shortcut ? SHORTCUT_COST : m && m.door && !m.walkable ? 2 : 0;
+      if (!m) return 0;
+      return (m.shortcut ? SHORTCUT_COST : 0) + (m.hazard ? HAZARD_COST : 0) + (m.door && !m.walkable ? CLOSED_DOOR_COST : 0);
     },
   };
 }
@@ -348,30 +356,16 @@ export function tapAction(snap: LevelSnapshot, materials: readonly Material[], c
   return goAction(snap, materials, cell, context);
 }
 
-/** What keeps the hero from pushing past a companion: tome2 makes them stop, or strike, while confused, stunned or seeing things. */
-interface Steadiness {
-  confused: boolean;
-  stunned: boolean;
-  hallucinating: boolean;
-  /** Stormbringer sometimes strikes whoever is in the way. */
-  stormbringer: boolean;
-}
-
 /**
- * Cells of the companions the hero can walk through: tome2 swaps places with
- * a creature fighting for the hero that they can see (move_player's "You
- * push past"), unless the hero is unsteady; and only from floor, so a hero
- * on stairs or in a doorway cannot push past one beside them.
+ * Cells of the companions the hero can walk through, swapping places
+ * (move_player's "You push past", widened by engine/movement.cc): each that
+ * can take the place the hero steps from, judged by the engine (`swap`).
+ * One beside the hero swaps only if it can stand where the hero stands now;
+ * one further off is planned through, as the way is planned again each step.
  */
-export function pushPast(snap: LevelSnapshot, materials: readonly Material[], monsters: readonly MonsterState[], hero: Steadiness): Set<number> {
-  const cells = new Set<number>();
-  if (hero.confused || hero.stunned || hero.hallucinating || hero.stormbringer) return cells;
-  const onFloor = !!materials[snap.feat[snap.py * snap.width + snap.px]]?.floor;
-  for (const m of monsters) {
-    if (!isAlly(m) || (!onFloor && gridDistance(m, { x: snap.px, y: snap.py }) <= 1)) continue;
-    cells.add(m.y * snap.width + m.x);
-  }
-  return cells;
+export function pushPast(snap: LevelSnapshot, monsters: readonly MonsterState[]): Set<number> {
+  const hero = { x: snap.px, y: snap.py };
+  return new Set(monsters.filter((m) => m.swap && (m.swap === 2 || gridDistance(m, hero) > 1)).map((m) => m.y * snap.width + m.x));
 }
 
 /**

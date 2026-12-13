@@ -1,6 +1,11 @@
 import type { Page } from '@playwright/test';
 import { createCharacter, equipSuggested, expect, findFeature, jumpToLevel, sendText, summonBeside, test, waitAtCommand, waitForEngine, waitForScreen, wizardCommand, wizardGive } from './helpers.ts';
 
+/* k_info's Ring of Levitation, r_info's Crow (it flies) and f_info's dark pit. */
+const RING_OF_LEVITATION = 142;
+const CROW = 61;
+const DARK_PIT = 87;
+
 /** The door of a town building, by the glyph and colour tome2 draws it with (st_info.txt). */
 async function door(page: Page, glyph: string, colour: number): Promise<{ x: number; y: number }> {
   const cell = await findFeature(page, /^Building$/, { glyph, colour });
@@ -237,7 +242,7 @@ test('travel walks through a companion, pushing past it; someone neutral is talk
   await waitForEngine(page);
   await createCharacter(page, 'Packleader');
   await jumpToLevel(page, 1);
-  /* Lit, so the way is known; travel pushes past a companion only from a floor, as tome2 does. */
+  /* Lit, so the way is known; travel pushes past a companion that can take the hero's place. */
   await wizardCommand(page, 'w');
   let pushed = false;
   for (let attempt = 0; attempt < 8 && !pushed; attempt++) {
@@ -249,9 +254,8 @@ test('travel walks through a companion, pushing past it; someone neutral is talk
       const features = tome.engine.features();
       const monsters = tome.engine.gameState()!.monsters!;
       const open = (x: number, y: number) =>
-        x >= 0 && y >= 0 && x < snap.width && y < snap.height && ((features[snap.feat[y * snap.width + x]]?.flags ?? 0) & 4) !== 0 && !monsters.some((m) => m.x === x && m.y === y);
-      if (!((features[snap.feat[snap.py * snap.width + snap.px]]?.flags ?? 0) & 4)) return null;
-      for (const pet of monsters.filter((m) => m.status > 0)) {
+        x >= 0 && y >= 0 && x < snap.width && y < snap.height && !((features[snap.feat[y * snap.width + x]]?.flags ?? 1) & 1) && !monsters.some((m) => m.x === x && m.y === y);
+      for (const pet of monsters.filter((m) => m.swap === 2)) {
         const dx = pet.x - snap.px;
         const dy = pet.y - snap.py;
         const x = pet.x + dx;
@@ -271,6 +275,53 @@ test('travel walks through a companion, pushing past it; someone neutral is talk
     pushed = await page.evaluate(() => window.__tome!.engine.gameState(10)!.messages!.some((m) => /You push past/.test(m.text)));
   }
   expect(pushed).toBe(true);
+
+  /* Levitating over a pit: a companion that flies takes the hero's place, one that cannot stays in the way, and travel crosses the chasm. */
+  await wizardCommand(page, 'z');
+  await wizardGive(page, '-', RING_OF_LEVITATION);
+  const ring = await page.evaluate(() => window.__tome!.engine.inventory()!.pack.find((i) => /Levitation/.test(i.name))!.i);
+  await sendText(page, `\\w${String.fromCharCode(97 + ring)}`);
+  await expect.poll(() => page.evaluate(() => window.__tome!.engine.gameState()!.player!.passes)).toContain(DARK_PIT);
+  await waitAtCommand(page);
+  const here = () => page.evaluate(() => ({ x: window.__tome!.engine.snapshot()!.px, y: window.__tome!.engine.snapshot()!.py }));
+  const chasm: { x: number; y: number }[] = [];
+  for (let k = 0; k < 3; k++) {
+    await wizardCommand(page, 'F', DARK_PIT);
+    chasm.push(await here());
+    const step = await page.evaluate(() => {
+      const tome = window.__tome!;
+      const snap = tome.engine.snapshot()!;
+      const features = tome.engine.features();
+      for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+        const f = features[snap.feat[(snap.py + dy) * snap.width + snap.px + dx]];
+        if (f && !(f.flags & 1) && !/stair|shaft/.test(f.name)) return String([7, 8, 9, 4, 5, 6, 1, 2, 3][(dy + 1) * 3 + dx + 1]);
+      }
+      return null;
+    });
+    if (!step) break;
+    await sendText(page, `\\;${step}`);
+    await waitAtCommand(page);
+  }
+  const companion = async (name: string) => {
+    await summonBeside(page, name === 'Crow' ? CROW : 35, true);
+    return page.evaluate((name) => window.__tome!.engine.gameState()!.monsters!.find((m) => m.name === name && m.status > 0)!, name);
+  };
+  const lastWords = () => page.evaluate(() => window.__tome!.engine.gameState(3)!.messages!.map((m) => m.text).join(' '));
+  await page.evaluate(({ x, y }) => window.__tome!.tapCell(x, y), chasm[0]);
+  await expect.poll(here).toEqual(chasm[0]);
+  await waitAtCommand(page);
+  const jackal = await companion('Jackal');
+  expect(jackal.swap).toBe(1);
+  await page.evaluate(({ x, y }) => window.__tome!.tapCell(x, y), jackal);
+  await expect.poll(lastWords).toMatch(/in your way/);
+  expect(await here()).toEqual(chasm[0]);
+  await wizardCommand(page, 'z');
+  const crow = await companion('Crow');
+  expect(crow.swap).toBe(2);
+  await page.evaluate(({ x, y }) => window.__tome!.tapCell(x, y), crow);
+  await expect.poll(here).toEqual({ x: crow.x, y: crow.y });
+  expect(await lastWords()).toMatch(/You push past your Crow/);
+  await wizardCommand(page, 'z');
 
   /* Someone neutral beside the hero is talked to: from the changing button, a tap on them, or their card, which also offers Give. */
   await equipSuggested(page);

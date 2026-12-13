@@ -134,6 +134,41 @@ export function findPath(grid: TravelGrid, start: Point, goal: Point, maxExpande
 }
 
 /**
+ * What it costs to reach every cell from `start` through passable ones
+ * (-1 where none reaches): a step each, diagonal or not, plus each cell's
+ * `penalty`. On plain ground, the steps a breadth-first fill counts.
+ */
+export function stepCosts(grid: TravelGrid, start: Point): Float64Array {
+  const { width, height } = grid;
+  const cost = new Float64Array(width * height).fill(-1);
+  const done = new Uint8Array(width * height);
+  const open = new Heap();
+  const first = start.y * width + start.x;
+  cost[first] = 0;
+  open.push(first, 0);
+  while (open.size > 0) {
+    const i = open.pop();
+    if (done[i]) continue;
+    done[i] = 1;
+    const x = i % width;
+    const y = (i - x) / width;
+    for (let ny = y - 1; ny <= y + 1; ny++) {
+      for (let nx = x - 1; nx <= x + 1; nx++) {
+        if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+        const next = ny * width + nx;
+        if (done[next] || !grid.passable(nx, ny)) continue;
+        const candidate = cost[i] + 1 + (grid.penalty?.(nx, ny) ?? 0);
+        if (cost[next] < 0 || candidate < cost[next]) {
+          cost[next] = candidate;
+          open.push(next, candidate);
+        }
+      }
+    }
+  }
+  return cost;
+}
+
+/**
  * Breadth-first steps from `start` to every cell reachable through passable
  * ones, 8-connected (-1 elsewhere). `visit` sees each cell (by index) as it
  * is taken from the queue, nearest first, `start` included; returning true

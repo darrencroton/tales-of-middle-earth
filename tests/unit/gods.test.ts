@@ -73,8 +73,8 @@ describe('gods', () => {
     const floor = { walkable: true, door: false, blocksLight: false } as Material;
     const tree = { walkable: false, door: false, blocksLight: true } as Material;
     const base = [floor, tree];
-    assert.equal(walkableFor(base, []), base);
-    const walked = walkableFor(base, [1]);
+    assert.equal(walkableFor(base, {}), base);
+    const walked = walkableFor(base, { passes: [1] });
     assert.ok(walked[1].walkable && walked[1].shortcut && !base[1].walkable);
 
     /* From the left of a wood to its right: round by a short path, or through when the way round is long. */

@@ -1,6 +1,6 @@
 import type { Material } from '../render/materials.ts';
 import { isKnownCell, LAYER_MASK, LAYER_MONSTER, LAYER_OBJECT, type LevelSnapshot, type ObjectState } from '../render/snapshot.ts';
-import { floodFill, gridDistance, type Point } from './pathfinding.ts';
+import { gridDistance, stepCosts, type Point } from './pathfinding.ts';
 import { hostilesInSight, Travel, travelGrid, Watch, type Passing, type TravelContext, type TravelStep } from './travel.ts';
 
 const MAX_TARGETS = 500;
@@ -63,9 +63,9 @@ function isFrontier(snap: LevelSnapshot, materials: readonly Material[], i: numb
   return false;
 }
 
-/** Steps from `start` to every cell a known way reaches (-1 elsewhere). */
-function reach(snap: LevelSnapshot, materials: readonly Material[], start: Point, passing: Passing): Int32Array {
-  return floodFill(travelGrid(snap, materials, passing), start);
+/** Steps from `start` to every cell a known way reaches (-1 elsewhere), as travel costs them (`travelGrid`): a shortcut or a hazard counts as a long way. */
+function reach(snap: LevelSnapshot, materials: readonly Material[], start: Point, passing: Passing): Float64Array {
+  return stepCosts(travelGrid(snap, materials, passing), start);
 }
 
 function stopAt(snap: LevelSnapshot, cell: number, kind: StopKind, mark = cell): ExploreStop {
