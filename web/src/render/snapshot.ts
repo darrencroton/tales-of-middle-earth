@@ -367,7 +367,7 @@ export interface MonsterState {
   level?: number;
   /** 1 for a creature a quest is after (a random quest's foes, a quest's own monsters). */
   quest?: number;
-  /** The hero pushes past it, swapping places: 1 when stepping into it from where it can stand, 2 also from where the hero stands now (engine/movement.cc). */
+  /** The hero pushes past it: 1 by tome2's conditions, 2 when it can also make way for them now, taking their place or stepping aside (engine/movement.cc). */
   swap?: number;
 }
 

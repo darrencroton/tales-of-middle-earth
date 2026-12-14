@@ -357,11 +357,11 @@ export function tapAction(snap: LevelSnapshot, materials: readonly Material[], c
 }
 
 /**
- * Cells of the companions the hero can walk through, swapping places
- * (move_player's "You push past", widened by engine/movement.cc): each that
- * can take the place the hero steps from, judged by the engine (`swap`).
- * One beside the hero swaps only if it can stand where the hero stands now;
- * one further off is planned through, as the way is planned again each step.
+ * Cells of the companions the hero can walk through (move_player's "You
+ * push past", widened by engine/movement.cc), judged by the engine (`swap`).
+ * One beside the hero is passed only if it can make way now, taking their
+ * place or stepping aside; one further off is planned through, as the way is
+ * planned again each step.
  */
 export function pushPast(snap: LevelSnapshot, monsters: readonly MonsterState[]): Set<number> {
   const hero = { x: snap.px, y: snap.py };

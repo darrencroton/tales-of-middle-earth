@@ -432,7 +432,7 @@ describe('travel', () => {
     assert.equal(pushPast(snap, [monster({ id: 1, x: 2, y: 0, status: 4 })]).size, 0, 'not one the hero cannot push past');
     assert.equal(pushPast(snap, [monster({ id: 1, x: 2, y: 0, status: 4, swap: 1 })]).size, 1, 'one further off is planned through');
     const beside = { ...snap, px: 1 };
-    assert.equal(pushPast(beside, [monster({ id: 1, x: 2, y: 0, status: 4, swap: 1 })]).size, 0, 'not one beside that cannot stand where the hero is');
+    assert.equal(pushPast(beside, [monster({ id: 1, x: 2, y: 0, status: 4, swap: 1 })]).size, 0, 'not one beside that cannot make way');
     assert.equal(pushPast(beside, [monster({ id: 1, x: 2, y: 0, status: 4, swap: 2 })]).size, 1, 'one beside that can');
   });
 

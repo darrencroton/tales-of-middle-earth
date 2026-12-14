@@ -19,8 +19,12 @@
  * companion can stand by its own way of moving (process_monster's: floor,
  * flying over pits, trees and rubble, a spider in a web, a ghost in a wall,
  * and monster_can_cross_terrain's water and lava) and the hero can step,
- * on tome2's other conditions, and nowhere else: a jackal is not pushed
- * into lava, nor a hero without levitation onto a pit.
+ * on tome2's other conditions. A companion that cannot stand where the
+ * hero is steps aside instead, onto an empty grid beside it where it can
+ * and would walk, so a hero levitating over a pit among companions that
+ * cannot fly is not shut in by them; with nowhere to go, or where the hero
+ * cannot step (tome2 would attack it), it stays in the way. A jackal is
+ * never pushed into lava, nor a hero without levitation onto a pit.
  *
  * Copyright (c) 1997 Ben Harrison, and others
  *
@@ -145,11 +149,37 @@ bool hero_pushes_past(monster_type const *m_ptr)
 }
 
 /* The creature can take the hero's place now: where it can stand, or as a wall passer where it can cross the terrain. */
-bool takes_hero_place(monster_type const *m_ptr)
+static bool takes_hero_place(monster_type const *m_ptr)
 {
 	auto const feat = cave[p_ptr->py][p_ptr->px].feat;
 	return creature_can_stand(m_ptr, p_ptr->py, p_ptr->px) ||
 	       ((m_ptr->race()->flags & RF_PASS_WALL) && monster_can_cross_terrain(feat, m_ptr->race()));
+}
+
+/* An empty grid beside the creature, not the hero's, where it can stand and would walk (no glyph or rune): where it steps aside to. */
+static bool room_aside(monster_type const *m_ptr, int &ay, int &ax)
+{
+	if (m_ptr->race()->flags & RF_NEVER_MOVE) return false;
+	for (int i = 0; i < 8; i++)
+	{
+		int const y = m_ptr->fy + ddy_ddd[i];
+		int const x = m_ptr->fx + ddx_ddd[i];
+		if (!in_bounds(y, x) || ((y == p_ptr->py) && (x == p_ptr->px))) continue;
+		auto const &c = cave[y][x];
+		if (c.m_idx || c.inscription || (c.feat == FEAT_GLYPH) || (c.feat == FEAT_MINOR_GLYPH)) continue;
+		if (!creature_can_stand(m_ptr, y, x)) continue;
+		ay = y;
+		ax = x;
+		return true;
+	}
+	return false;
+}
+
+/* The creature makes way for the hero stepping into it from where they stand: it takes their place or steps aside. */
+bool makes_way(monster_type const *m_ptr)
+{
+	int y, x;
+	return takes_hero_place(m_ptr) || room_aside(m_ptr, y, x);
 }
 
 extern "C" {
@@ -170,9 +200,13 @@ void __wrap__Z11move_playerii(int dir, int do_pickup)
 		return;
 	}
 
-	bool const swaps = takes_hero_place(m_ptr) && hero_can_step(cave[y][x].feat);
+	bool const steps = hero_can_step(cave[y][x].feat);
+	bool const swaps = steps && takes_hero_place(m_ptr);
 	bool const tome2_swaps = (cave_floor_bold(oy, ox) || (m_ptr->race()->flags & RF_PASS_WALL)) && player_can_enter(cave[y][x].feat);
-	if (swaps == tome2_swaps)
+	int ny = oy;
+	int nx = ox;
+	bool const aside = steps && !swaps && room_aside(m_ptr, ny, nx);
+	if (swaps && tome2_swaps)
 	{
 		__real__Z11move_playerii(dir, do_pickup);
 		return;
@@ -180,9 +214,9 @@ void __wrap__Z11move_playerii(int dir, int do_pickup)
 
 	char m_name[80];
 	monster_desc(m_name, m_ptr, 0);
-	if (!swaps)
+	if (!swaps && !aside)
 	{
-		/* tome2 would swap onto ground one of them cannot stand on. */
+		/* Where tome2 would swap onto ground one of them cannot stand on, or attack a companion the hero cannot step to. */
 		msg_format("%^s is in your way!", m_name);
 		energy_use = 0;
 		disturb();
@@ -190,9 +224,9 @@ void __wrap__Z11move_playerii(int dir, int do_pickup)
 	}
 
 	m_ptr->csleep = 0;
-	m_ptr->fy = oy;
-	m_ptr->fx = ox;
-	cave[oy][ox].m_idx = m_idx;
+	m_ptr->fy = ny;
+	m_ptr->fx = nx;
+	cave[ny][nx].m_idx = m_idx;
 	cave[y][x].m_idx = 0;
 
 	__real__Z11move_playerii(dir, do_pickup);
@@ -205,15 +239,18 @@ void __wrap__Z11move_playerii(int dir, int do_pickup)
 		monster_race_track(m_ptr->r_idx, m_ptr->ego);
 		health_track(m_idx);
 		update_mon(m_idx, true);
+		lite_spot(ny, nx);
 	}
-	else if ((cave[oy][ox].m_idx == m_idx) && !cave[y][x].m_idx)
+	else if ((cave[ny][nx].m_idx == m_idx) && !cave[y][x].m_idx)
 	{
 		/* The step did not happen (a quest forbade it): the companion goes back. */
 		m_ptr->fy = y;
 		m_ptr->fx = x;
 		cave[y][x].m_idx = m_idx;
-		cave[oy][ox].m_idx = 0;
+		cave[ny][nx].m_idx = 0;
 		update_mon(m_idx, true);
+		lite_spot(ny, nx);
+		lite_spot(y, x);
 	}
 }
 

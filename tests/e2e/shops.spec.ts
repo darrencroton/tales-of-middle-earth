@@ -1,9 +1,9 @@
 import type { Page } from '@playwright/test';
 import { createCharacter, equipSuggested, expect, findFeature, jumpToLevel, sendText, summonBeside, test, waitAtCommand, waitForEngine, waitForScreen, wizardCommand, wizardGive } from './helpers.ts';
 
-/* k_info's Ring of Levitation, r_info's Jackal and Crow (it flies), f_info's dark pit and shallow lava. */
+/* k_info's Ring of Levitation, r_info's Wild cat (one comes alone) and Crow (it flies), f_info's dark pit and shallow lava. */
 const RING_OF_LEVITATION = 142;
-const JACKAL = 35;
+const WILD_CAT = 62;
 const CROW = 61;
 const DARK_PIT = 87;
 const SHALLOW_LAVA = 86;
@@ -278,7 +278,7 @@ test('travel walks through a companion, pushing past it; someone neutral is talk
   }
   expect(pushed).toBe(true);
 
-  /* Levitating over a pit: a companion that flies takes the hero's place, one that cannot stays in the way, and travel crosses the chasm. */
+  /* Levitating over a pit: a companion that flies takes the hero's place, one that cannot steps aside, and travel crosses the chasm. */
   await wizardCommand(page, 'z');
   await wizardGive(page, '-', RING_OF_LEVITATION);
   const ring = await page.evaluate(() => window.__tome!.engine.inventory()!.pack.find((i) => /Levitation/.test(i.name))!.i);
@@ -286,6 +286,24 @@ test('travel walks through a companion, pushing past it; someone neutral is talk
   await expect.poll(() => page.evaluate(() => window.__tome!.engine.gameState()!.player!.passes)).toContain(DARK_PIT);
   await waitAtCommand(page);
   const here = () => page.evaluate(() => ({ x: window.__tome!.engine.snapshot()!.px, y: window.__tome!.engine.snapshot()!.py }));
+  /* Somewhere with open ground round the hero, for tome2 to summon companions onto beside the chasm. */
+  const room = () =>
+    page.evaluate(() => {
+      const tome = window.__tome!;
+      const snap = tome.engine.snapshot()!;
+      const features = tome.engine.features();
+      const monsters = tome.engine.gameState()!.monsters!;
+      let open = 0;
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++) {
+          const x = snap.px + dx;
+          const y = snap.py + dy;
+          const f = features[snap.feat[y * snap.width + x]];
+          if ((dx || dy) && f && !(f.flags & 1) && !monsters.some((m) => m.x === x && m.y === y)) open++;
+        }
+      return open;
+    });
+  for (let attempt = 0; attempt < 12 && (await room()) < 6; attempt++) await wizardCommand(page, 'p');
   const chasm: { x: number; y: number }[] = [];
   for (let k = 0; k < 3; k++) {
     await wizardCommand(page, 'F', DARK_PIT);
@@ -307,7 +325,7 @@ test('travel walks through a companion, pushing past it; someone neutral is talk
   /* tome2 summons only onto open ground beside the hero, trying ten random places: over a chasm, summon until one comes. */
   const companion = async (name: string) => {
     const found = () => page.evaluate((name) => window.__tome!.engine.gameState()!.monsters!.find((m) => m.name === name && m.status > 0), name);
-    for (let attempt = 0; attempt < 8 && !(await found()); attempt++) await summonBeside(page, name === 'Crow' ? CROW : JACKAL, true);
+    for (let attempt = 0; attempt < 8 && !(await found()); attempt++) await summonBeside(page, name === 'Crow' ? CROW : WILD_CAT, true);
     const creature = await found();
     expect(creature, `no ${name} could be summoned`).toBeTruthy();
     return creature!;
@@ -316,27 +334,33 @@ test('travel walks through a companion, pushing past it; someone neutral is talk
   await page.evaluate(({ x, y }) => window.__tome!.tapCell(x, y), chasm[0]);
   await expect.poll(here).toEqual(chasm[0]);
   await waitAtCommand(page);
-  const jackal = await companion('Jackal');
-  expect(jackal.swap).toBe(1);
-  await page.evaluate(({ x, y }) => window.__tome!.tapCell(x, y), jackal);
-  await expect.poll(lastWords).toMatch(/in your way/);
-  expect(await here()).toEqual(chasm[0]);
-  await wizardCommand(page, 'z');
-  const crow = await companion('Crow');
-  expect(crow.swap).toBe(2);
-  await page.evaluate(({ x, y }) => window.__tome!.tapCell(x, y), crow);
-  await expect.poll(here).toEqual({ x: crow.x, y: crow.y });
-  expect(await lastWords()).toMatch(/You push past your Crow/);
-  await wizardCommand(page, 'z');
-  /* tome2 would push a companion into lava from it: one that cannot stand there stays in the way. */
+  const ground = (m: { x: number; y: number }) =>
+    page.evaluate(({ x, y }) => window.__tome!.engine.snapshot()!.feat[y * window.__tome!.engine.snapshot()!.width + x], m);
+  /* A companion makes way for the hero stepping into it: to the hero's place where it can stand there, else to one beside it. */
+  const pushPast = async (name: string, from: { x: number; y: number }) => {
+    const creature = await companion(name);
+    expect(creature.swap).toBe(2);
+    await page.evaluate(({ x, y }) => window.__tome!.tapCell(x, y), creature);
+    await expect.poll(here).toEqual({ x: creature.x, y: creature.y });
+    expect(await lastWords()).toMatch(new RegExp(`You push past your ${name}`));
+    await waitAtCommand(page);
+    const after = (await page.evaluate((name) => window.__tome!.engine.gameState()!.monsters!.find((m) => m.name === name), name))!;
+    await wizardCommand(page, 'z');
+    return { took: after.x === from.x && after.y === from.y, ground: await ground(after) };
+  };
+  const crow = await pushPast('Crow', chasm[0]);
+  expect(crow).toEqual({ took: true, ground: DARK_PIT });
+  await page.evaluate(({ x, y }) => window.__tome!.tapCell(x, y), chasm[0]);
+  await expect.poll(here).toEqual(chasm[0]);
+  await waitAtCommand(page);
+  const cat = await pushPast('Wild cat', chasm[0]);
+  expect(cat.took).toBe(false);
+  expect(cat.ground).not.toBe(DARK_PIT);
+  /* Nor is one that cannot stand in lava pushed into it. */
   await wizardCommand(page, 'F', SHALLOW_LAVA);
-  const stoic = await companion('Jackal');
-  expect(stoic.swap).toBe(1);
-  const lava = await here();
-  await page.evaluate(({ x, y }) => window.__tome!.tapCell(x, y), stoic);
-  await expect.poll(lastWords).toMatch(/in your way/);
-  expect(await here()).toEqual(lava);
-  await wizardCommand(page, 'z');
+  const stoic = await pushPast('Wild cat', await here());
+  expect(stoic.took).toBe(false);
+  expect(stoic.ground).not.toBe(SHALLOW_LAVA);
 
   /* Someone neutral beside the hero is talked to: from the changing button, a tap on them, or their card, which also offers Give. */
   await equipSuggested(page);
